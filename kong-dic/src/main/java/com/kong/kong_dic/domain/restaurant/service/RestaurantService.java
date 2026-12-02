@@ -20,6 +20,7 @@ import com.kong.kong_dic.domain.user.entity.UserRestaurantVisit;
 import com.kong.kong_dic.domain.user.exception.UserExceptionType;
 import com.kong.kong_dic.domain.user.repository.UserRepository;
 import com.kong.kong_dic.domain.user.repository.UserRestaurantVisitRepository;
+import com.kong.kong_dic.domain.wishlist.repository.WishlistRepository;
 import com.kong.kong_dic.global.service.RedisService;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.criteria.Join;
@@ -53,6 +54,7 @@ public class RestaurantService {
     private final RestaurantRepository restaurantRepository;
     private final UserRepository userRepository;
     private final UserRestaurantVisitRepository visitRepository;
+    private final WishlistRepository wishlistRepository;
     private final KakaoMapUtil kakaoMapUtil;
 
     private final RedisService redisService;
@@ -296,8 +298,9 @@ public class RestaurantService {
         Double totalScore = stringRedisTemplate != null ? stringRedisTemplate.opsForZSet().score(ZSET_VIEWS_ALL_KEY, id.toString()) : null;
         long totalView = (totalScore != null) ? totalScore.longValue() : 0L;
 
-        // 로그인 한 경우, 이미 저장 여부
+        // 로그인 한 경우, 이미 저장(방문) 및 찜 여부
         boolean isSaved = false;
+        boolean isWishlisted = false;
         Long visitId = null;
         if (username != null) {
             User user = userRepository.findByUsername(username).orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
@@ -306,12 +309,16 @@ public class RestaurantService {
                 isSaved = true;
                 visitId = visitOpt.get().getId();
             }
+            if (wishlistRepository != null) {
+                isWishlisted = wishlistRepository.existsByUserIdAndRestaurantId(user.getId(), id);
+            }
         }
 
         Map<Long, String> imageMap = getLatestImagesForRestaurants(Collections.singletonList(restaurant));
         RestaurantResponseDto responseDto = entityToResponseDto(restaurant, null, null, imageMap.get(restaurant.getId()));
         responseDto.setViewCount(totalView);
         responseDto.setIsSaved(isSaved);
+        responseDto.setIsWishlisted(isWishlisted);
         responseDto.setVisitId(visitId);
         return responseDto;
     }

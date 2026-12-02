@@ -99,6 +99,8 @@ const V2RestaurantDetailPage = () => {
   const mapRef = useRef(null);
   const [restaurant, setRestaurant] = useState(null);
   const [isSaved, setIsSaved] = useState(false);
+  const [isWishlisted, setIsWishlisted] = useState(false);
+  const [togglingWishlist, setTogglingWishlist] = useState(false);
   const [visitId, setVisitId] = useState(null);
   const [comments, setComments] = useState([]);
   const [totalComments, setTotalComments] = useState(0);
@@ -200,8 +202,14 @@ const V2RestaurantDetailPage = () => {
         const resResponse = await api.get(`/restaurants/${id}`);
         const data = resResponse.data.data;
         setRestaurant(data);
-        setIsSaved(data.isSaved);
+        setIsSaved(Boolean(data.isSaved));
+        setIsWishlisted(Boolean(data.isWishlisted));
         setVisitId(data.visitId);
+
+        const params = new URLSearchParams(location.search);
+        if (params.get('openReview') === 'true' && !data.isSaved && localStorage.getItem('token')) {
+          setShowSaveModal(true);
+        }
         await Promise.all([fetchComments(), fetchVisitNotes()]);
       } catch (err) {
         console.error('Failed to fetch restaurant detail:', err);
@@ -245,6 +253,32 @@ const V2RestaurantDetailPage = () => {
     handleRemoveImage();
   };
 
+  const handleToggleWishlist = async () => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      toast.error('로그인이 필요한 서비스입니다.');
+      navigate(`/v2/login?redirect=${encodeURIComponent(location.pathname)}`);
+      return;
+    }
+
+    if (togglingWishlist) return;
+
+    try {
+      setTogglingWishlist(true);
+      const res = await api.post(`/restaurants/${id}/wishlist`);
+      if (res.data?.code === 0) {
+        const nextWishlisted = Boolean(res.data.data?.isWishlisted);
+        setIsWishlisted(nextWishlisted);
+        toast.success(nextWishlisted ? '가고 싶은 곳에 저장했습니다! 🔖' : '가고 싶은 곳에서 해제했습니다.');
+      }
+    } catch (err) {
+      console.error('Failed to toggle wishlist:', err);
+      toast.error(err.response?.data?.message || '찜 처리에 실패했습니다.');
+    } finally {
+      setTogglingWishlist(false);
+    }
+  };
+
   const handleReviewSubmit = async () => {
     try {
       setSaving(true);
@@ -279,15 +313,21 @@ const V2RestaurantDetailPage = () => {
         imageUrl: uploadedImageUrl,
       });
       
+      const wasWishlisted = isWishlisted;
       const resResponse = await api.get(`/restaurants/${id}`);
       const data = resResponse.data.data;
       setVisitId(data.visitId);
       setIsSaved(true);
+      setIsWishlisted(Boolean(data.isWishlisted));
       await fetchVisitNotes();
       
       setShowSaveModal(false);
       handleRemoveImage();
-      toast.success('리뷰가 등록되었습니다!');
+      toast.success(
+        wasWishlisted
+          ? '리뷰가 등록되어 가고 싶은 곳에서 다녀온 곳으로 이동했습니다!'
+          : '리뷰가 등록되었습니다!'
+      );
     } catch (err) {
       console.error('Failed to save review:', err);
       toast.error(err.response?.data?.message || '리뷰 등록에 실패했습니다.');
@@ -465,33 +505,52 @@ const V2RestaurantDetailPage = () => {
         </section>
 
         {/* Action Row */}
-        <section className="flex gap-3 px-2">
+        <section className="flex gap-2 px-2">
           <button 
             onClick={handleToggleReview}
-            className={`flex-1 ${isSaved ? 'bg-secondary-container text-on-secondary-container' : 'bg-primary-container text-on-primary-container'} py-4 rounded-full font-bold flex items-center justify-center gap-2 hover:opacity-80 transition-opacity active:scale-95 duration-200 shadow-[0_10px_20px_rgba(105,94,52,0.05)]`}
+            className={`flex-1 ${isSaved ? 'bg-secondary-container text-on-secondary-container' : 'bg-primary-container text-on-primary-container'} py-3.5 px-3 rounded-full font-bold text-sm flex items-center justify-center gap-1.5 hover:opacity-80 transition-opacity active:scale-95 duration-200 shadow-[0_10px_20px_rgba(105,94,52,0.05)]`}
           >
             <span 
-              className="material-symbols-outlined"
+              className="material-symbols-outlined text-[20px]"
               style={{ fontVariationSettings: `'FILL' ${isSaved ? 1 : 0}, 'wght' 600, 'GRAD' 0, 'opsz' 24` }}
             >
               rate_review
             </span>
-            {isSaved ? '리뷰 완료' : '리뷰 쓰기'}
+            <span>{isSaved ? '리뷰 완료' : '리뷰 쓰기'}</span>
+          </button>
+          <button
+            onClick={handleToggleWishlist}
+            disabled={togglingWishlist}
+            className={`flex-1 ${
+              isWishlisted
+                ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                : 'bg-surface-container-low text-primary border border-primary/10'
+            } py-3.5 px-3 rounded-full font-bold text-sm flex items-center justify-center gap-1.5 hover:opacity-85 transition-all active:scale-95 duration-200 shadow-[0_10px_20px_rgba(105,94,52,0.05)] disabled:opacity-60`}
+            title={isWishlisted ? '가고 싶은 곳 해제' : '가고 싶은 곳에 저장'}
+          >
+            <span
+              className="material-symbols-outlined text-[20px]"
+              style={{ fontVariationSettings: `'FILL' ${isWishlisted ? 1 : 0}, 'wght' 600, 'GRAD' 0, 'opsz' 24` }}
+            >
+              {isWishlisted ? 'bookmark_added' : 'bookmark_add'}
+            </span>
+            <span>{isWishlisted ? '찜 완료' : '가고 싶어요'}</span>
           </button>
           <button 
             onClick={() => setShowShareModal(true)}
-            className="flex-1 bg-surface-container-low text-primary py-4 rounded-full font-bold flex items-center justify-center gap-2 hover:opacity-80 transition-opacity active:scale-95 duration-200 shadow-[0_10px_20px_rgba(105,94,52,0.05)] border border-primary/10"
+            className="w-12 h-12 shrink-0 bg-surface-container-low text-primary rounded-full font-bold flex items-center justify-center hover:opacity-80 transition-opacity active:scale-95 duration-200 shadow-[0_10px_20px_rgba(105,94,52,0.05)] border border-primary/10 self-center"
+            title="공유하기"
+            aria-label="공유하기"
           >
-            <span className="material-symbols-outlined">share</span>
-            공유하기
+            <span className="material-symbols-outlined text-[20px]">share</span>
           </button>
           <button 
             onClick={() => setShowReportModal(true)}
-            className="px-4 bg-surface-container-low text-outline py-4 rounded-full font-bold flex items-center justify-center gap-1.5 hover:opacity-80 transition-opacity active:scale-95 duration-200 shadow-[0_10px_20px_rgba(105,94,52,0.05)] border border-outline/10 text-sm"
+            className="w-12 h-12 shrink-0 bg-surface-container-low text-outline rounded-full font-bold flex items-center justify-center hover:opacity-80 transition-opacity active:scale-95 duration-200 shadow-[0_10px_20px_rgba(105,94,52,0.05)] border border-outline/10 self-center"
             title="식당 정보 수정 제보"
+            aria-label="식당 정보 수정 제보"
           >
             <span className="material-symbols-outlined text-[20px]">flag</span>
-            <span>제보</span>
           </button>
         </section>
 

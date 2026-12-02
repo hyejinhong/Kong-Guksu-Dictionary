@@ -48,16 +48,23 @@ const V2SavedRestaurantsPage = () => {
   const { unread, openModal } = useNotification();
 
   const tabParam = searchParams.get('tab');
-  const initialMainTab = tabParam === 'followings' || tabParam === 'followers' || tabParam === 'follow' ? 'follow' : 'saved';
+  const initialMainTab =
+    tabParam === 'followings' || tabParam === 'followers' || tabParam === 'follow'
+      ? 'follow'
+      : tabParam === 'wishlist'
+        ? 'wishlist'
+        : 'saved';
   const initialFollowSubTab = tabParam === 'followers' ? 'followers' : 'followings';
 
-  const [activeTab, setActiveTab] = useState(initialMainTab); // 'saved' | 'follow'
+  const [activeTab, setActiveTab] = useState(initialMainTab); // 'saved' | 'wishlist' | 'follow'
   const [followSubTab, setFollowSubTab] = useState(initialFollowSubTab); // 'followings' | 'followers'
 
   const [savedItems, setSavedItems] = useState([]);
+  const [wishlistItems, setWishlistItems] = useState([]);
   const [followingUsers, setFollowingUsers] = useState([]);
   const [followerUsers, setFollowerUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [wishlistLoading, setWishlistLoading] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
   const [togglingId, setTogglingId] = useState(null);
   const [error, setError] = useState(null);
@@ -70,7 +77,9 @@ const V2SavedRestaurantsPage = () => {
     } else if (currentTab === 'followers') {
       setActiveTab('follow');
       setFollowSubTab('followers');
-    } else if (currentTab === 'saved') {
+    } else if (currentTab === 'wishlist') {
+      setActiveTab('wishlist');
+    } else if (currentTab === 'saved' || currentTab === 'visited') {
       setActiveTab('saved');
     }
   }, [searchParams]);
@@ -97,6 +106,23 @@ const V2SavedRestaurantsPage = () => {
       setLoading(false);
     }
   }, [navigate, location.pathname, location.search]);
+
+  const fetchWishlist = useCallback(async () => {
+    if (!isLoggedIn()) return;
+
+    try {
+      setWishlistLoading(true);
+      const response = await api.get('/wishlist?page=0&size=100');
+      if (response.data?.code === 0) {
+        const list = response.data.data?.content || response.data.data || [];
+        setWishlistItems(list);
+      }
+    } catch (err) {
+      console.error('Failed to fetch wishlist:', err);
+    } finally {
+      setWishlistLoading(false);
+    }
+  }, []);
 
   const fetchFollowData = useCallback(async () => {
     if (!isLoggedIn()) return;
@@ -125,15 +151,32 @@ const V2SavedRestaurantsPage = () => {
 
   useEffect(() => {
     fetchSavedRestaurants();
+    fetchWishlist();
     fetchFollowData();
-  }, [fetchSavedRestaurants, fetchFollowData]);
+  }, [fetchSavedRestaurants, fetchWishlist, fetchFollowData]);
 
   const handleMainTabChange = (tab) => {
     setActiveTab(tab);
     if (tab === 'saved') {
       setSearchParams({ tab: 'saved' }, { replace: true });
+    } else if (tab === 'wishlist') {
+      setSearchParams({ tab: 'wishlist' }, { replace: true });
     } else {
       setSearchParams({ tab: followSubTab }, { replace: true });
+    }
+  };
+
+  const handleRemoveWishlist = async (e, restaurantId, restaurantName) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    try {
+      await api.delete(`/restaurants/${restaurantId}/wishlist`);
+      setWishlistItems(prev => prev.filter(item => item.restaurant.id !== restaurantId));
+      toast.success(`"${restaurantName}" 찜을 해제했습니다.`);
+    } catch (err) {
+      console.error('Failed to remove wishlist:', err);
+      toast.error('찜 해제에 실패했습니다.');
     }
   };
 
@@ -228,20 +271,20 @@ const V2SavedRestaurantsPage = () => {
       </header>
 
       <main className="flex-1 pt-20 pb-32 px-4 space-y-5 max-w-2xl mx-auto w-full">
-        {/* Main Tabs: 내 사전 기록 / 팔로우한 사전 */}
-        <div className="flex gap-2 bg-surface-container-low p-1.5 rounded-3xl">
+        {/* Main Tabs: 다녀온 곳 / 가고 싶은 곳 / 팔로우 */}
+        <div className="flex gap-1.5 bg-surface-container-low p-1.5 rounded-3xl">
           <button
             type="button"
             onClick={() => handleMainTabChange('saved')}
-            className={`flex-1 py-3 rounded-[1.25rem] font-bold text-sm transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 py-3 px-2 rounded-[1.25rem] font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1 ${
               activeTab === 'saved'
                 ? 'bg-primary text-background soy-shadow'
                 : 'text-tertiary hover:bg-surface-container-high'
             }`}
           >
-            <span className="material-symbols-outlined text-[18px]">menu_book</span>
-            <span>내 사전 기록</span>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-black ${
+            <span className="material-symbols-outlined text-[17px]">menu_book</span>
+            <span>다녀온 곳</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-black ${
               activeTab === 'saved' ? 'bg-background/20 text-background' : 'bg-surface-container-high text-primary'
             }`}>
               {savedItems.length}
@@ -249,16 +292,33 @@ const V2SavedRestaurantsPage = () => {
           </button>
           <button
             type="button"
+            onClick={() => handleMainTabChange('wishlist')}
+            className={`flex-1 py-3 px-2 rounded-[1.25rem] font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1 ${
+              activeTab === 'wishlist'
+                ? 'bg-primary text-background soy-shadow'
+                : 'text-tertiary hover:bg-surface-container-high'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[17px]">bookmark</span>
+            <span>가고 싶은 곳</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-black ${
+              activeTab === 'wishlist' ? 'bg-background/20 text-background' : 'bg-surface-container-high text-primary'
+            }`}>
+              {wishlistItems.length}
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => handleMainTabChange('follow')}
-            className={`flex-1 py-3 rounded-[1.25rem] font-bold text-sm transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 py-3 px-2 rounded-[1.25rem] font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1 ${
               activeTab === 'follow'
                 ? 'bg-primary text-background soy-shadow'
                 : 'text-tertiary hover:bg-surface-container-high'
             }`}
           >
-            <span className="material-symbols-outlined text-[18px]">group</span>
-            <span>팔로우한 사전</span>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-black ${
+            <span className="material-symbols-outlined text-[17px]">group</span>
+            <span>팔로우</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-black ${
               activeTab === 'follow' ? 'bg-background/20 text-background' : 'bg-surface-container-high text-primary'
             }`}>
               {followingUsers.filter(u => u.isFollowing !== false).length}
@@ -389,7 +449,127 @@ const V2SavedRestaurantsPage = () => {
           </div>
         )}
 
-        {/* Tab 2: 팔로우한 사전 (팔로잉 / 팔로워) */}
+        {/* Tab 2: 가고 싶은 곳 (찜 / 위시리스트) */}
+        {activeTab === 'wishlist' && (
+          <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
+            {wishlistLoading ? (
+              <div className="py-20 text-center text-sm text-primary font-bold">
+                찜한 식당을 불러오는 중...
+              </div>
+            ) : wishlistItems.length > 0 ? (
+              wishlistItems.map((item) => {
+                const rest = item.restaurant;
+                const beanTypes = rest.beanTypes?.length ? rest.beanTypes : [rest.beanType].filter(Boolean);
+                let noodleImg = "/apple-touch-icon.png";
+                if (beanTypes.includes('BLACK_BEAN')) {
+                  noodleImg = "/images/black bean noodle.png";
+                } else if (beanTypes.includes('SOY_BEAN')) {
+                  noodleImg = "/images/soy bean noodle.png";
+                }
+                const savedDateLabel = item.createdAt
+                  ? new Date(item.createdAt).toLocaleDateString('ko-KR')
+                  : null;
+
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => navigate(`/v2/restaurant/${rest.id}`)}
+                    className="bg-surface-container-lowest p-5 rounded-2xl shadow-sm hover:shadow-md transition-shadow cursor-pointer relative group flex gap-4 items-start"
+                  >
+                    {rest.imageUrl ? (
+                      <img
+                        src={rest.imageUrl}
+                        alt={rest.name}
+                        className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-xs border border-outline-variant/15"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-xl bg-primary-container flex items-center justify-center shrink-0">
+                        <img src={noodleImg} alt="Noodles" className="w-10 h-10 object-contain" />
+                      </div>
+                    )}
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between items-start gap-2 mb-1">
+                        <h3 className="text-xl font-bold text-primary group-hover:text-primary/80 transition-colors truncate">
+                          {rest.name}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={(e) => handleRemoveWishlist(e, rest.id, rest.name)}
+                          className="text-rose-500 hover:text-rose-600 transition-colors p-1 shrink-0"
+                          title="찜 해제"
+                          aria-label="찜 해제"
+                        >
+                          <span className="material-symbols-outlined text-[22px]" style={{ fontVariationSettings: "'FILL' 1" }}>
+                            bookmark
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-sm text-tertiary mb-2">
+                        <span className="material-symbols-outlined text-[16px]">location_on</span>
+                        <span className="truncate">{rest.address}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 mb-3">
+                        {rest.servesAllYear && (
+                          <span className="bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1">
+                            👑 개념업소
+                          </span>
+                        )}
+                        {beanTypes.map(bean => (
+                          <span key={bean} className="bg-secondary-container/50 text-on-secondary-container px-3 py-1 rounded-full text-[11px] font-bold">
+                            {getBeanLabel(bean)}
+                          </span>
+                        ))}
+                        {rest.averageRating > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-xs font-bold text-secondary ml-auto">
+                            <span className="material-symbols-outlined text-[15px]" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>
+                            {rest.averageRating.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/15">
+                        <span className="text-[11px] text-tertiary font-medium">
+                          {savedDateLabel ? `찜한 날: ${savedDateLabel}` : '가고 싶은 곳'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/v2/restaurant/${rest.id}?openReview=true`);
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container text-xs font-bold hover:opacity-85 active:scale-95 transition-all"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">rate_review</span>
+                          <span>다녀왔어요 · 리뷰 쓰기</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="flex flex-col items-center justify-center py-20 px-6 text-center space-y-3 bg-surface-container-lowest rounded-3xl border border-outline-variant/10">
+                <span className="material-symbols-outlined text-5xl text-tertiary/25">bookmark_add</span>
+                <p className="text-primary font-bold text-base">아직 가고 싶은 곳으로 찜한 식당이 없습니다.</p>
+                <p className="text-tertiary text-xs leading-relaxed max-w-xs">
+                  지도나 식당 상세 페이지에서 🔖 가고 싶어요 버튼을 눌러 나만의 콩국수 위시리스트를 모아보세요!
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/v2')}
+                  className="mt-2 bg-primary text-background px-6 py-2.5 rounded-full text-sm font-bold active:scale-95 transition-all shadow-lg shadow-primary/20"
+                >
+                  콩국수 맛집 찾아보기
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 3: 팔로우한 사전 (팔로잉 / 팔로워) */}
         {activeTab === 'follow' && (
           <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
             {/* Sub-tabs: 팔로잉 / 팔로워 */}

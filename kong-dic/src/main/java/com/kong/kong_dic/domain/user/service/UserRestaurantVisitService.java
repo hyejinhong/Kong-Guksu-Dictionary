@@ -16,6 +16,7 @@ import com.kong.kong_dic.domain.user.entity.UserRestaurantVisit;
 import com.kong.kong_dic.domain.user.exception.UserExceptionType;
 import com.kong.kong_dic.domain.user.repository.UserRepository;
 import com.kong.kong_dic.domain.user.repository.UserRestaurantVisitRepository;
+import com.kong.kong_dic.domain.wishlist.repository.WishlistRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -32,6 +33,7 @@ public class UserRestaurantVisitService {
     private final RestaurantRepository restaurantRepository;
     private final UserRepository userRepository;
     private final ImageUploadService imageUploadService;
+    private final WishlistRepository wishlistRepository;
 
     @Transactional
     public Page<RecentReviewResponseDto> getRecentReviews(Pageable pageable) {
@@ -68,6 +70,11 @@ public class UserRestaurantVisitService {
 
         List<UserRestaurantVisit> entityList = visitRepository.findByUserId(user.getId(), pageable);
         return entityList.stream().map(this::entityToResponseDto).toList();
+    }
+
+    public List<Long> getVisitedRestaurantIds(String username) {
+        User user = userRepository.findByUsername(username).orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+        return visitRepository.findRestaurantIdsByUserId(user.getId());
     }
 
     @Transactional
@@ -128,6 +135,11 @@ public class UserRestaurantVisitService {
                 .imageUrl(validatedImageUrl)
                 .build();
         visitRepository.save(entity);
+
+        // 방문 기록 작성 시 '가고 싶은 곳(찜)'에 등록되어 있었다면 자동으로 제거 (가고 싶은 곳 -> 다녀온 곳 이동)
+        if (wishlistRepository != null) {
+            wishlistRepository.deleteByUserIdAndRestaurantId(user.getId(), restaurant.getId());
+        }
 
         // 별점 통계 업데이트
         visitRepository.flush();
