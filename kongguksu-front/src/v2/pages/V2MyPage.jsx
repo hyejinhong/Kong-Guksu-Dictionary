@@ -764,9 +764,26 @@ const V2MyPage = () => {
               로그아웃
             </button>
 
-            {/* Credits Section */}
-            <div className="pt-12 pb-4 opacity-40">
-              <p className="text-[10px] font-medium text-tertiary">
+            {/* Legal Policies & Credits Section */}
+            <div className="pt-10 pb-4 space-y-3 text-center">
+              <div className="flex items-center justify-center gap-3 text-xs text-tertiary">
+                <button
+                  type="button"
+                  onClick={() => navigate('/v2/terms')}
+                  className="hover:text-primary hover:underline font-medium"
+                >
+                  서비스 이용약관
+                </button>
+                <span className="text-outline-variant">|</span>
+                <button
+                  type="button"
+                  onClick={() => navigate('/v2/privacy')}
+                  className="hover:text-primary hover:underline font-black text-primary"
+                >
+                  개인정보 처리방침
+                </button>
+              </div>
+              <p className="text-[10px] font-medium text-tertiary opacity-40">
                 Bean Icons created by <span className="font-bold">imaginationlol</span> - Flaticon
               </p>
             </div>

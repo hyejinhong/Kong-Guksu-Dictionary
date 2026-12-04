@@ -160,7 +160,7 @@ const V2LoginPage = () => {
           </div>
         </div>
 
-        <div className="pt-8 flex justify-center">
+        <div className="pt-8 flex flex-col items-center gap-4">
           <button
             onClick={() => navigate('/v2')}
             className="text-outline-variant hover:text-outline font-bold flex items-center gap-2 transition-colors"
@@ -168,6 +168,15 @@ const V2LoginPage = () => {
             <span className="material-symbols-outlined text-sm">arrow_back</span>
             홈으로 돌아가기
           </button>
+          <div className="flex items-center gap-3 text-[11px] text-outline/80">
+            <Link to="/v2/terms" className="hover:text-primary hover:underline font-medium">
+              서비스 이용약관
+            </Link>
+            <span className="text-outline-variant">|</span>
+            <Link to="/v2/privacy" className="hover:text-primary hover:underline font-black text-primary/90">
+              개인정보 처리방침
+            </Link>
+          </div>
         </div>
       </div>
     </div>
