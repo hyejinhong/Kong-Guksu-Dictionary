@@ -46,6 +46,11 @@ public class UserRestaurantVisitController {
         return ResponseEntity.ok(BaseResponse.success(visitService.getVisitedRestaurants(userDetails.getUsername(), pageable)));
     }
 
+    @GetMapping("/visited-restaurants/ids")
+    public ResponseEntity<BaseResponse<List<Long>>> getVisitedRestaurantIds(@AuthUser UserDetails userDetails) {
+        return ResponseEntity.ok(BaseResponse.success(visitService.getVisitedRestaurantIds(userDetails.getUsername())));
+    }
+
     @PostMapping("/visited-restaurants")
     public ResponseEntity<BaseResponse<Void>> createVisitedRestaurant(@AuthUser UserDetails userDetails,
                                                                       @RequestBody UserRestaurantVisitRequestDto request) {
