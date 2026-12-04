@@ -20,6 +20,7 @@ import V2UserDictionaryPage from "./v2/pages/V2UserDictionaryPage";
 import V2PolicyPage from "./v2/pages/V2PolicyPage";
 import { NotificationProvider } from "./v2/contexts/NotificationContext";
 import V2NotificationModal from "./v2/components/V2NotificationModal";
+import V2TermsAgreementModal from "./v2/components/V2TermsAgreementModal";
 
 import { Toaster } from 'react-hot-toast';
 
@@ -63,6 +64,7 @@ function App() {
           <Route path="/v2/*" element={<V2MainPage />} />
         </Routes>
         <V2NotificationModal />
+        <V2TermsAgreementModal />
       </Router>
       <Toaster position="top-right" reverseOrder={false} />
     </NotificationProvider>

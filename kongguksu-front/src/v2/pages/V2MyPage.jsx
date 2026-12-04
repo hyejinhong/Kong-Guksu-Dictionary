@@ -51,6 +51,10 @@ const V2MyPage = () => {
   const [activeTab, setActiveTab] = useState('profile'); // 'profile' or 'comments'
   const [loading, setLoading] = useState(true);
   const [followModalState, setFollowModalState] = useState({ open: false, tab: 'followings' });
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [withdrawPassword, setWithdrawPassword] = useState('');
+  const [withdrawAgreed, setWithdrawAgreed] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   
   // Profile state
   const [formData, setFormData] = useState({
@@ -764,6 +768,20 @@ const V2MyPage = () => {
               로그아웃
             </button>
 
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setWithdrawPassword('');
+                  setWithdrawAgreed(false);
+                  setShowWithdrawModal(true);
+                }}
+                className="text-xs font-bold text-tertiary/60 hover:text-error hover:underline transition-colors py-1 px-3"
+              >
+                회원 탈퇴
+              </button>
+            </div>
+
             {/* Legal Policies & Credits Section */}
             <div className="pt-10 pb-4 space-y-3 text-center">
               <div className="flex items-center justify-center gap-3 text-xs text-tertiary">
@@ -945,6 +963,117 @@ const V2MyPage = () => {
         nickname={formData.nickname}
         onFollowChange={fetchUserProfile}
       />
+
+      {/* 회원 탈퇴 확인 모달 */}
+      {showWithdrawModal && (
+        <div
+          className="fixed inset-0 z-[110] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !withdrawing && setShowWithdrawModal(false)}
+        >
+          <div
+            className="bg-background w-full max-w-md rounded-[2rem] p-6 soy-shadow border border-outline-variant/20 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xl font-black text-error flex items-center gap-1.5">
+                <span className="material-symbols-outlined">person_remove</span>
+                회원 탈퇴
+              </h3>
+              <button
+                type="button"
+                disabled={withdrawing}
+                onClick={() => setShowWithdrawModal(false)}
+                className="p-1.5 rounded-full text-tertiary hover:bg-surface-container-low"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+
+            <div className="bg-error-container/35 border border-error/20 rounded-2xl p-4 space-y-1.5 text-xs text-on-surface/85 leading-relaxed">
+              <p className="font-black text-error">탈퇴 시 아래 내용을 꼭 확인해 주세요</p>
+              <p>• 아이디, 이메일, 프로필 사진 등 모든 개인정보와 팔로우·알림 내역은 즉시 파기(익명화)되며 복구할 수 없습니다.</p>
+              <p>• 작성하신 콩국수 리뷰·별점 및 댓글은 <strong>&apos;탈퇴한 사용자&apos;</strong>로 익명 표시되어 유지됩니다.</p>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!withdrawPassword.trim()) {
+                  toast.error('현재 비밀번호를 입력해주세요.');
+                  return;
+                }
+                if (!withdrawAgreed) {
+                  toast.error('탈퇴 안내 사항에 동의해주세요.');
+                  return;
+                }
+                try {
+                  setWithdrawing(true);
+                  const res = await api.delete('/users/me', {
+                    data: { password: withdrawPassword },
+                  });
+                  if (res.data?.code === 0) {
+                    localStorage.removeItem('token');
+                    localStorage.removeItem('refreshToken');
+                    localStorage.removeItem('exp');
+                    localStorage.removeItem('role');
+                    toast.success('회원 탈퇴가 완료되었습니다.');
+                    window.location.replace('/v2');
+                  } else {
+                    toast.error(res.data?.message || '회원 탈퇴에 실패했습니다.');
+                  }
+                } catch (err) {
+                  toast.error(err.response?.data?.message || '비밀번호가 일치하지 않거나 탈퇴 처리에 실패했습니다.');
+                } finally {
+                  setWithdrawing(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-outline ml-2 block">현재 비밀번호 확인</label>
+                <input
+                  type="password"
+                  value={withdrawPassword}
+                  onChange={(e) => setWithdrawPassword(e.target.value)}
+                  placeholder="현재 비밀번호를 입력하세요"
+                  className="w-full px-4 py-3.5 rounded-2xl bg-surface-container border-none focus:ring-2 focus:ring-error text-sm font-bold"
+                  required
+                />
+              </div>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={withdrawAgreed}
+                  onChange={(e) => setWithdrawAgreed(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 rounded accent-red-600 cursor-pointer shrink-0"
+                />
+                <span className="text-xs font-bold text-on-surface leading-relaxed">
+                  위 안내 사항을 모두 확인했으며 회원 탈퇴에 동의합니다.
+                </span>
+              </label>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={withdrawing}
+                  onClick={() => setShowWithdrawModal(false)}
+                  className="flex-1 py-3.5 rounded-2xl bg-surface-container text-tertiary font-bold text-sm"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={withdrawing || !withdrawPassword.trim() || !withdrawAgreed}
+                  className="flex-1 py-3.5 rounded-2xl bg-red-600 text-white font-bold text-sm active:scale-95 transition-all disabled:opacity-50"
+                >
+                  {withdrawing ? '탈퇴 처리 중...' : '회원 탈퇴하기'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Bottom Navigation */}
       <nav className="fixed bottom-0 left-0 w-full flex justify-around items-center px-4 pb-6 pt-3 bg-[#FDF9ED]/80 backdrop-blur-xl z-50 rounded-t-xl shadow-[0_-20px_40px_rgba(105,94,52,0.08)]">

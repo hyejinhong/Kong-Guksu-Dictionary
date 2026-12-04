@@ -44,15 +44,18 @@ public class UserRestaurantVisitService {
         List<UserRestaurantVisit> visitList = visitRepository.findByRestaurantIdOrderByVisitDateDesc(restaurantId);
         return visitList.stream().map(visit -> {
             User u = visit.getUser();
+            boolean isWithdrawn = u == null || u.isWithdrawn();
             boolean isBlinded = Boolean.TRUE.equals(visit.getIsImageBlinded());
             return RestaurantVisitNoteResponseDto.builder()
                     .id(visit.getId())
-                    .userId(u != null ? u.getPublicId() : null)
-                    .nickname(u != null && u.getNickname() != null ? u.getNickname() : (u != null ? u.getUsername() : "익명"))
-                    .avatarVariant(u != null ? u.getAvatarVariant() : "beam")
-                    .avatarSeed(u != null ? u.getAvatarSeed() : "default")
-                    .profileImageUrl(u != null ? u.getProfileImageUrl() : null)
-                    .seasoningPreference(u != null && u.getSeasoningPreference() != null ? u.getSeasoningPreference() : com.kong.kong_dic.domain.user.entity.SeasoningPreference.NONE)
+                    .userId(isWithdrawn ? null : u.getPublicId())
+                    .nickname(isWithdrawn ? "탈퇴한 사용자" : (u.getNickname() != null ? u.getNickname() : u.getUsername()))
+                    .avatarVariant(isWithdrawn ? "beam" : u.getAvatarVariant())
+                    .avatarSeed(isWithdrawn ? "withdrawn" : u.getAvatarSeed())
+                    .profileImageUrl(isWithdrawn ? null : u.getProfileImageUrl())
+                    .seasoningPreference(isWithdrawn || u.getSeasoningPreference() == null
+                            ? com.kong.kong_dic.domain.user.entity.SeasoningPreference.NONE
+                            : u.getSeasoningPreference())
                     .rating(visit.getRating())
                     .memo(visit.getMemo())
                     .imageUrl(isBlinded ? null : visit.getImageUrl())
@@ -74,6 +77,10 @@ public class UserRestaurantVisitService {
     public Page<UserRestaurantVisitResponseDto> getVisitedRestaurantsByUserId(String targetPublicId, Pageable pageable) {
         User user = userRepository.findByPublicId(targetPublicId)
                 .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+
+        if (user.isWithdrawn()) {
+            throw new BaseException(UserExceptionType.USER_NOT_FOUND, "탈퇴한 사용자입니다.");
+        }
 
         Page<UserRestaurantVisit> visitPage = visitRepository.findPageByUserId(user.getId(), pageable);
         return visitPage.map(this::entityToResponseDto);

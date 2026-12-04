@@ -6,6 +6,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.sql.Date;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -68,9 +69,41 @@ public class User implements UserDetails {
     @Builder.Default
     private boolean enabled = true;
 
+    @Column(name = "terms_agreed_at")
+    private LocalDateTime termsAgreedAt;
+
+    @Column(name = "withdrawn_at")
+    private LocalDateTime withdrawnAt;
+
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<UserRestaurantVisit> visitedRestaurants = new ArrayList<>();
+
+    public boolean hasAgreedTerms() {
+        return this.termsAgreedAt != null;
+    }
+
+    public void agreeTerms() {
+        this.termsAgreedAt = LocalDateTime.now();
+    }
+
+    public boolean isWithdrawn() {
+        return this.withdrawnAt != null;
+    }
+
+    public void withdraw(String anonymizedUsername, String encodedRandomPassword) {
+        this.username = anonymizedUsername;
+        this.password = encodedRandomPassword;
+        this.nickname = "탈퇴한 사용자";
+        this.email = null;
+        this.profileImageUrl = null;
+        this.avatarVariant = "beam";
+        this.avatarSeed = "withdrawn";
+        this.seasoningPreference = SeasoningPreference.NONE;
+        this.enabled = false;
+        this.withdrawnAt = LocalDateTime.now();
+        this.modifiedAt = new Date(System.currentTimeMillis());
+    }
 
     @PrePersist
     public void prePersist() {

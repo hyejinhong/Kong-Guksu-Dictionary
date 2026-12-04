@@ -6,14 +6,18 @@ import com.kong.kong_dic.domain.auth.service.RefreshTokenService;
 import com.kong.kong_dic.domain.follow.repository.FollowRepository;
 import com.kong.kong_dic.domain.image.exception.ImageExceptionType;
 import com.kong.kong_dic.domain.image.service.ImageUploadService;
+import com.kong.kong_dic.domain.notification.repository.NotificationRepository;
 import com.kong.kong_dic.domain.user.dto.*;
+import com.kong.kong_dic.domain.user.entity.Role;
 import com.kong.kong_dic.domain.user.entity.User;
 import com.kong.kong_dic.domain.user.exception.UserExceptionType;
 import com.kong.kong_dic.domain.user.repository.UserRepository;
 import com.kong.kong_dic.domain.user.repository.UserRestaurantVisitRepository;
 import com.kong.kong_dic.domain.user.util.NicknameGenerator;
+import com.kong.kong_dic.global.security.SecurityAuditLogger;
 import com.kong.kong_dic.global.service.EmailService;
 import com.kong.kong_dic.global.service.RedisService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -43,6 +47,7 @@ public class UserService {
     private final FollowRepository followRepository;
     private final UserRestaurantVisitRepository visitRepository;
     private final RefreshTokenService refreshTokenService;
+    private final NotificationRepository notificationRepository;
 
     private static final String EMAIL_VERIFICATION_PREFIX = "EV:";
     private static final String EMAIL_VERIFICATION_ATTEMPTS_PREFIX = "EV_ATTEMPTS:";
@@ -127,6 +132,10 @@ public class UserService {
     public PublicUserProfileResponseDto getUserProfile(String targetPublicId, String currentUsername) {
         User targetUser = userRepository.findByPublicId(targetPublicId)
                 .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+
+        if (targetUser.isWithdrawn()) {
+            throw new BaseException(UserExceptionType.USER_NOT_FOUND, "탈퇴한 사용자입니다.");
+        }
 
         Long targetUserId = targetUser.getId();
         long visitedCount = visitRepository != null ? visitRepository.countByUserId(targetUserId) : 0L;
@@ -310,5 +319,74 @@ public class UserService {
         redisService.deleteData(attemptsKey);
 
         return UserProfileResponseDto.of(updatedUser);
+    }
+
+    /**
+     * 기존 회원 약관 및 개인정보 처리방침 동의 기록
+     */
+    @Transactional
+    public UserProfileResponseDto agreeTerms(String username) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+
+        user.agreeTerms();
+        User savedUser = userRepository.save(user);
+
+        long followerCount = followRepository != null ? followRepository.countByFollowingId(savedUser.getId()) : 0L;
+        long followingCount = followRepository != null ? followRepository.countByFollowerId(savedUser.getId()) : 0L;
+        long visitedCount = visitRepository != null ? visitRepository.countByUserId(savedUser.getId()) : 0L;
+
+        return UserProfileResponseDto.of(savedUser, followerCount, followingCount, visitedCount);
+    }
+
+    /**
+     * 회원 탈퇴 (개인정보 즉시 익명화·파기 및 작성한 리뷰/댓글은 '탈퇴한 사용자'로 유지)
+     */
+    @Transactional
+    public void withdrawAccount(String username, String password, HttpServletRequest request) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+
+        if (user.getRole() == Role.ADMIN) {
+            throw new BaseException(UserExceptionType.FORBIDDEN, "관리자 계정은 직접 탈퇴할 수 없습니다.");
+        }
+
+        if (password == null || password.isBlank()) {
+            throw new BaseException(UserExceptionType.INVALID_INPUT, "본인 확인을 위해 비밀번호를 입력해주세요.");
+        }
+
+        if (!passwordEncoder.matches(password, user.getPassword())) {
+            throw new BaseException(UserExceptionType.INVALID_INPUT, "비밀번호가 일치하지 않습니다.");
+        }
+
+        String oldUsername = user.getUsername();
+        String oldProfileUrl = user.getProfileImageUrl();
+
+        // 팔로우 관계 및 수신 알림 정리
+        if (followRepository != null) {
+            followRepository.deleteAllByUserId(user.getId());
+        }
+        if (notificationRepository != null) {
+            notificationRepository.deleteAllByReceiverId(user.getId());
+        }
+
+        // 개인정보 익명화 및 계정 비활성화
+        String anonymizedUsername = "withdrawn_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String encodedRandomPassword = passwordEncoder.encode(UUID.randomUUID().toString());
+        user.withdraw(anonymizedUsername, encodedRandomPassword);
+        userRepository.save(user);
+
+        // Redis 내 기존 Refresh Token 전량 폐기
+        if (refreshTokenService != null) {
+            refreshTokenService.deleteAllByUsername(oldUsername);
+        }
+
+        // Cloudflare R2 프로필 이미지 삭제 (고아 객체 방지)
+        if (oldProfileUrl != null && !oldProfileUrl.isBlank() && imageUploadService != null
+                && !userRepository.existsByProfileImageUrlAndIdNot(oldProfileUrl, user.getId())) {
+            imageUploadService.deleteImage(oldProfileUrl);
+        }
+
+        SecurityAuditLogger.logInfo("ACCOUNT_WITHDRAWN", oldUsername, request, "User withdrew and personal data anonymized");
     }
 }

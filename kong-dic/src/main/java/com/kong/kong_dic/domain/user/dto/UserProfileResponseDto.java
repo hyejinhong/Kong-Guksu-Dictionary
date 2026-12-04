@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
 import java.util.Date;
 
 @Getter
@@ -26,6 +27,8 @@ public class UserProfileResponseDto {
     private long followerCount;
     private long followingCount;
     private long visitedCount;
+    private boolean termsAgreed;
+    private LocalDateTime termsAgreedAt;
 
     public static UserProfileResponseDto of(User user) {
         return of(user, 0L, 0L, 0L);
@@ -47,6 +50,8 @@ public class UserProfileResponseDto {
                 .followerCount(followerCount)
                 .followingCount(followingCount)
                 .visitedCount(visitedCount)
+                .termsAgreed(user.hasAgreedTerms())
+                .termsAgreedAt(user.getTermsAgreedAt())
                 .build();
     }
 }

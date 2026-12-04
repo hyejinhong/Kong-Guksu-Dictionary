@@ -53,6 +53,12 @@ public class UserServiceTest {
     @Mock
     private com.kong.kong_dic.domain.auth.service.RefreshTokenService refreshTokenService;
 
+    @Mock
+    private com.kong.kong_dic.domain.follow.repository.FollowRepository followRepository;
+
+    @Mock
+    private com.kong.kong_dic.domain.notification.repository.NotificationRepository notificationRepository;
+
     @InjectMocks
     private UserService userService;
 
@@ -344,5 +350,84 @@ public class UserServiceTest {
         assertThat(result.getEmail()).isEqualTo("test@example.com");
         verify(redisService).deleteData("EV:test@example.com");
         verify(redisService).deleteData("EV_ATTEMPTS:test@example.com");
+    }
+
+    @Test
+    @DisplayName("성공: 기존 회원 약관 동의 시 termsAgreedAt 기록 및 termsAgreed=true 반환")
+    void agreeTerms_shouldRecordTermsAgreedAt() {
+        when(userRepository.findByUsername(USERNAME)).thenReturn(Optional.of(testUser));
+        when(userRepository.save(any(User.class))).thenReturn(testUser);
+
+        UserProfileResponseDto result = userService.agreeTerms(USERNAME);
+
+        assertThat(testUser.hasAgreedTerms()).isTrue();
+        assertThat(testUser.getTermsAgreedAt()).isNotNull();
+        assertThat(result.isTermsAgreed()).isTrue();
+        verify(userRepository, times(1)).save(testUser);
+    }
+
+    @Test
+    @DisplayName("성공: 회원 탈퇴 시 개인정보 익명화, 팔로우·알림·세션·R2 프사 정리")
+    void withdrawAccount_shouldAnonymizeUserAndCleanResources() {
+        testUser.setEmail("user@example.com");
+        testUser.setProfileImageUrl("https://pub-r2.com/profiles/me.jpg");
+
+        when(userRepository.findByUsername(USERNAME)).thenReturn(Optional.of(testUser));
+        when(passwordEncoder.matches(CURRENT_PASSWORD, HASHED_PASSWORD)).thenReturn(true);
+        when(passwordEncoder.encode(anyString())).thenReturn("encodedRandomPw");
+        when(userRepository.save(any(User.class))).thenReturn(testUser);
+
+        userService.withdrawAccount(USERNAME, CURRENT_PASSWORD, null);
+
+        assertThat(testUser.isWithdrawn()).isTrue();
+        assertThat(testUser.isEnabled()).isFalse();
+        assertThat(testUser.getUsername()).startsWith("withdrawn_");
+        assertThat(testUser.getNickname()).isEqualTo("탈퇴한 사용자");
+        assertThat(testUser.getEmail()).isNull();
+        assertThat(testUser.getProfileImageUrl()).isNull();
+
+        verify(followRepository, times(1)).deleteAllByUserId(1L);
+        verify(notificationRepository, times(1)).deleteAllByReceiverId(1L);
+        verify(refreshTokenService, times(1)).deleteAllByUsername(USERNAME);
+        verify(imageUploadService, times(1)).deleteImage("https://pub-r2.com/profiles/me.jpg");
+    }
+
+    @Test
+    @DisplayName("실패: 회원 탈퇴 시 비밀번호가 틀리면 예외 발생")
+    void withdrawAccount_shouldThrow_whenPasswordIncorrect() {
+        when(userRepository.findByUsername(USERNAME)).thenReturn(Optional.of(testUser));
+        when(passwordEncoder.matches("wrongPw", HASHED_PASSWORD)).thenReturn(false);
+
+        BaseException ex = assertThrows(BaseException.class,
+                () -> userService.withdrawAccount(USERNAME, "wrongPw", null));
+
+        assertThat(ex.getExceptionType()).isEqualTo(UserExceptionType.INVALID_INPUT);
+        assertThat(testUser.isWithdrawn()).isFalse();
+        verify(followRepository, never()).deleteAllByUserId(any());
+    }
+
+    @Test
+    @DisplayName("실패: 관리자 계정은 직접 탈퇴할 수 없다")
+    void withdrawAccount_shouldThrow_whenAdminTriesToWithdraw() {
+        testUser.setRole(Role.ADMIN);
+        when(userRepository.findByUsername(USERNAME)).thenReturn(Optional.of(testUser));
+
+        BaseException ex = assertThrows(BaseException.class,
+                () -> userService.withdrawAccount(USERNAME, CURRENT_PASSWORD, null));
+
+        assertThat(ex.getExceptionType()).isEqualTo(UserExceptionType.FORBIDDEN);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("실패: 탈퇴한 사용자의 공개 프로필 조회 시 USER_NOT_FOUND 예외 발생")
+    void getUserProfile_shouldThrow_whenTargetUserIsWithdrawn() {
+        testUser.withdraw("withdrawn_abc123", "encoded");
+        when(userRepository.findByPublicId("pub-1")).thenReturn(Optional.of(testUser));
+
+        BaseException ex = assertThrows(BaseException.class,
+                () -> userService.getUserProfile("pub-1", "viewer"));
+
+        assertThat(ex.getExceptionType()).isEqualTo(UserExceptionType.USER_NOT_FOUND);
     }
 }

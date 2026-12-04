@@ -24,6 +24,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.Set;
 
 @Service
@@ -73,6 +74,7 @@ public class AuthService {
                 .avatarVariant("beam")
                 .avatarSeed(trimmedNickname)
                 .seasoningPreference(request.getSeasoningPreference() != null ? request.getSeasoningPreference() : SeasoningPreference.NONE)
+                .termsAgreedAt(LocalDateTime.now())
                 .build();
 
         userRepository.save(newUser);
