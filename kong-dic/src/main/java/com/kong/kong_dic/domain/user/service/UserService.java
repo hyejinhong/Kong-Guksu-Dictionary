@@ -14,6 +14,7 @@ import com.kong.kong_dic.domain.user.exception.UserExceptionType;
 import com.kong.kong_dic.domain.user.repository.UserRepository;
 import com.kong.kong_dic.domain.user.repository.UserRestaurantVisitRepository;
 import com.kong.kong_dic.domain.user.util.NicknameGenerator;
+import com.kong.kong_dic.domain.wishlist.repository.WishlistRepository;
 import com.kong.kong_dic.global.security.SecurityAuditLogger;
 import com.kong.kong_dic.global.service.EmailService;
 import com.kong.kong_dic.global.service.RedisService;
@@ -48,6 +49,7 @@ public class UserService {
     private final UserRestaurantVisitRepository visitRepository;
     private final RefreshTokenService refreshTokenService;
     private final NotificationRepository notificationRepository;
+    private final WishlistRepository wishlistRepository;
 
     private static final String EMAIL_VERIFICATION_PREFIX = "EV:";
     private static final String EMAIL_VERIFICATION_ATTEMPTS_PREFIX = "EV_ATTEMPTS:";
@@ -362,12 +364,15 @@ public class UserService {
         String oldUsername = user.getUsername();
         String oldProfileUrl = user.getProfileImageUrl();
 
-        // 팔로우 관계 및 수신 알림 정리
+        // 팔로우 관계, 수신 알림 및 찜(위시리스트) 정리
         if (followRepository != null) {
             followRepository.deleteAllByUserId(user.getId());
         }
         if (notificationRepository != null) {
             notificationRepository.deleteAllByReceiverId(user.getId());
+        }
+        if (wishlistRepository != null) {
+            wishlistRepository.deleteAllByUserId(user.getId());
         }
 
         // 개인정보 익명화 및 계정 비활성화

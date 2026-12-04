@@ -59,6 +59,9 @@ public class UserServiceTest {
     @Mock
     private com.kong.kong_dic.domain.notification.repository.NotificationRepository notificationRepository;
 
+    @Mock
+    private com.kong.kong_dic.domain.wishlist.repository.WishlistRepository wishlistRepository;
+
     @InjectMocks
     private UserService userService;
 
@@ -388,6 +391,7 @@ public class UserServiceTest {
 
         verify(followRepository, times(1)).deleteAllByUserId(1L);
         verify(notificationRepository, times(1)).deleteAllByReceiverId(1L);
+        verify(wishlistRepository, times(1)).deleteAllByUserId(1L);
         verify(refreshTokenService, times(1)).deleteAllByUsername(USERNAME);
         verify(imageUploadService, times(1)).deleteImage("https://pub-r2.com/profiles/me.jpg");
     }

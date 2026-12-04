@@ -18,6 +18,8 @@ public interface WishlistRepository extends JpaRepository<Wishlist, Long> {
 
     void deleteByUserIdAndRestaurantId(Long userId, Long restaurantId);
 
+    void deleteAllByUserId(Long userId);
+
     long countByUserId(Long userId);
 
     long countByRestaurantId(Long restaurantId);
