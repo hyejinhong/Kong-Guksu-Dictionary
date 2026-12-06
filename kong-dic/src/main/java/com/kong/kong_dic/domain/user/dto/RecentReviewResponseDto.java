@@ -39,6 +39,7 @@ public class RecentReviewResponseDto {
     public static RecentReviewResponseDto from(UserRestaurantVisit visit) {
         Restaurant restaurant = visit.getRestaurant();
         User user = visit.getUser();
+        boolean isWithdrawn = user == null || user.isWithdrawn();
         boolean isBlinded = Boolean.TRUE.equals(visit.getIsImageBlinded());
 
         return RecentReviewResponseDto.builder()
@@ -55,12 +56,12 @@ public class RecentReviewResponseDto {
                 .imageUrl(isBlinded ? null : visit.getImageUrl())
                 .isImageBlinded(isBlinded)
                 .visitDate(visit.getVisitDate())
-                .userId(user != null ? user.getPublicId() : null)
-                .nickname(user != null && user.getNickname() != null ? user.getNickname() : (user != null ? user.getUsername() : "익명"))
-                .avatarVariant(user != null && user.getAvatarVariant() != null ? user.getAvatarVariant() : "beam")
-                .avatarSeed(user != null && user.getAvatarSeed() != null ? user.getAvatarSeed() : "default")
-                .profileImageUrl(user != null ? user.getProfileImageUrl() : null)
-                .seasoningPreference(user != null && user.getSeasoningPreference() != null ? user.getSeasoningPreference() : SeasoningPreference.NONE)
+                .userId(isWithdrawn ? null : user.getPublicId())
+                .nickname(isWithdrawn ? "탈퇴한 사용자" : (user.getNickname() != null ? user.getNickname() : user.getUsername()))
+                .avatarVariant(isWithdrawn ? "beam" : (user.getAvatarVariant() != null ? user.getAvatarVariant() : "beam"))
+                .avatarSeed(isWithdrawn ? "withdrawn" : (user.getAvatarSeed() != null ? user.getAvatarSeed() : "default"))
+                .profileImageUrl(isWithdrawn ? null : user.getProfileImageUrl())
+                .seasoningPreference(isWithdrawn || user.getSeasoningPreference() == null ? SeasoningPreference.NONE : user.getSeasoningPreference())
                 .build();
     }
 }

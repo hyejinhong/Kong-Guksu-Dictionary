@@ -39,16 +39,20 @@ public class RestaurantCommentService {
     }
 
     private RestaurantCommentResponseDto toDto(RestaurantComment comment) {
+        User author = comment.getAuthor();
+        boolean isWithdrawn = author == null || author.isWithdrawn();
         return RestaurantCommentResponseDto.builder()
                 .id(comment.getId())
-                .userId(comment.getAuthor() != null ? comment.getAuthor().getPublicId() : null)
-                .nickname(comment.getAuthor().getNickname())
+                .userId(isWithdrawn ? null : author.getPublicId())
+                .nickname(isWithdrawn ? "탈퇴한 사용자" : author.getNickname())
                 .content(comment.getContent())
                 .createdAt(comment.getCreatedAt())
-                .avatarVariant(comment.getAuthor().getAvatarVariant())
-                .avatarSeed(comment.getAuthor().getAvatarSeed())
-                .profileImageUrl(comment.getAuthor().getProfileImageUrl())
-                .seasoningPreference(comment.getAuthor().getSeasoningPreference() != null ? comment.getAuthor().getSeasoningPreference() : com.kong.kong_dic.domain.user.entity.SeasoningPreference.NONE)
+                .avatarVariant(isWithdrawn ? "beam" : author.getAvatarVariant())
+                .avatarSeed(isWithdrawn ? "withdrawn" : author.getAvatarSeed())
+                .profileImageUrl(isWithdrawn ? null : author.getProfileImageUrl())
+                .seasoningPreference(isWithdrawn || author.getSeasoningPreference() == null
+                        ? com.kong.kong_dic.domain.user.entity.SeasoningPreference.NONE
+                        : author.getSeasoningPreference())
                 .build();
     }
 

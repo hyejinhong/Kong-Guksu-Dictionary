@@ -8,6 +8,7 @@ import com.kong.kong_dic.domain.user.entity.User;
 import com.kong.kong_dic.domain.user.entity.UserRestaurantVisit;
 import com.kong.kong_dic.domain.user.repository.UserRepository;
 import com.kong.kong_dic.domain.user.repository.UserRestaurantVisitRepository;
+import com.kong.kong_dic.domain.wishlist.repository.WishlistRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +33,9 @@ public class RestaurantServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private WishlistRepository wishlistRepository;
 
     @InjectMocks
     private RestaurantService restaurantService;

@@ -16,6 +16,7 @@ import com.kong.kong_dic.domain.user.entity.UserRestaurantVisit;
 import com.kong.kong_dic.domain.user.exception.UserExceptionType;
 import com.kong.kong_dic.domain.user.repository.UserRepository;
 import com.kong.kong_dic.domain.user.repository.UserRestaurantVisitRepository;
+import com.kong.kong_dic.domain.wishlist.repository.WishlistRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -32,6 +33,7 @@ public class UserRestaurantVisitService {
     private final RestaurantRepository restaurantRepository;
     private final UserRepository userRepository;
     private final ImageUploadService imageUploadService;
+    private final WishlistRepository wishlistRepository;
 
     @Transactional
     public Page<RecentReviewResponseDto> getRecentReviews(Pageable pageable) {
@@ -44,15 +46,18 @@ public class UserRestaurantVisitService {
         List<UserRestaurantVisit> visitList = visitRepository.findByRestaurantIdOrderByVisitDateDesc(restaurantId);
         return visitList.stream().map(visit -> {
             User u = visit.getUser();
+            boolean isWithdrawn = u == null || u.isWithdrawn();
             boolean isBlinded = Boolean.TRUE.equals(visit.getIsImageBlinded());
             return RestaurantVisitNoteResponseDto.builder()
                     .id(visit.getId())
-                    .userId(u != null ? u.getPublicId() : null)
-                    .nickname(u != null && u.getNickname() != null ? u.getNickname() : (u != null ? u.getUsername() : "익명"))
-                    .avatarVariant(u != null ? u.getAvatarVariant() : "beam")
-                    .avatarSeed(u != null ? u.getAvatarSeed() : "default")
-                    .profileImageUrl(u != null ? u.getProfileImageUrl() : null)
-                    .seasoningPreference(u != null && u.getSeasoningPreference() != null ? u.getSeasoningPreference() : com.kong.kong_dic.domain.user.entity.SeasoningPreference.NONE)
+                    .userId(isWithdrawn ? null : u.getPublicId())
+                    .nickname(isWithdrawn ? "탈퇴한 사용자" : (u.getNickname() != null ? u.getNickname() : u.getUsername()))
+                    .avatarVariant(isWithdrawn ? "beam" : u.getAvatarVariant())
+                    .avatarSeed(isWithdrawn ? "withdrawn" : u.getAvatarSeed())
+                    .profileImageUrl(isWithdrawn ? null : u.getProfileImageUrl())
+                    .seasoningPreference(isWithdrawn || u.getSeasoningPreference() == null
+                            ? com.kong.kong_dic.domain.user.entity.SeasoningPreference.NONE
+                            : u.getSeasoningPreference())
                     .rating(visit.getRating())
                     .memo(visit.getMemo())
                     .imageUrl(isBlinded ? null : visit.getImageUrl())
@@ -70,10 +75,19 @@ public class UserRestaurantVisitService {
         return entityList.stream().map(this::entityToResponseDto).toList();
     }
 
+    public List<Long> getVisitedRestaurantIds(String username) {
+        User user = userRepository.findByUsername(username).orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+        return visitRepository.findRestaurantIdsByUserId(user.getId());
+    }
+
     @Transactional
     public Page<UserRestaurantVisitResponseDto> getVisitedRestaurantsByUserId(String targetPublicId, Pageable pageable) {
         User user = userRepository.findByPublicId(targetPublicId)
                 .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+
+        if (user.isWithdrawn()) {
+            throw new BaseException(UserExceptionType.USER_NOT_FOUND, "탈퇴한 사용자입니다.");
+        }
 
         Page<UserRestaurantVisit> visitPage = visitRepository.findPageByUserId(user.getId(), pageable);
         return visitPage.map(this::entityToResponseDto);
@@ -128,6 +142,11 @@ public class UserRestaurantVisitService {
                 .imageUrl(validatedImageUrl)
                 .build();
         visitRepository.save(entity);
+
+        // 방문 기록 작성 시 '가고 싶은 곳(찜)'에 등록되어 있었다면 자동으로 제거 (가고 싶은 곳 -> 다녀온 곳 이동)
+        if (wishlistRepository != null) {
+            wishlistRepository.deleteByUserIdAndRestaurantId(user.getId(), restaurant.getId());
+        }
 
         // 별점 통계 업데이트
         visitRepository.flush();

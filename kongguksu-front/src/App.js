@@ -17,8 +17,10 @@ import V2ForgotPasswordPage from "./v2/pages/V2ForgotPasswordPage";
 import V2ResetPasswordPage from "./v2/pages/V2ResetPasswordPage";
 import V2FindIdPage from "./v2/pages/V2FindIdPage";
 import V2UserDictionaryPage from "./v2/pages/V2UserDictionaryPage";
+import V2PolicyPage from "./v2/pages/V2PolicyPage";
 import { NotificationProvider } from "./v2/contexts/NotificationContext";
 import V2NotificationModal from "./v2/components/V2NotificationModal";
+import V2TermsAgreementModal from "./v2/components/V2TermsAgreementModal";
 
 import { Toaster } from 'react-hot-toast';
 
@@ -48,6 +50,10 @@ function App() {
           <Route path="/v2/ranking" element={<V2RankingPage />} />
           <Route path="/v2/forgot-password" element={<V2ForgotPasswordPage />} />
           <Route path="/reset-password" element={<V2ResetPasswordPage />} />
+          <Route path="/v2/privacy" element={<V2PolicyPage type="privacy" />} />
+          <Route path="/v2/terms" element={<V2PolicyPage type="terms" />} />
+          <Route path="/privacy" element={<Navigate to="/v2/privacy" replace />} />
+          <Route path="/terms" element={<Navigate to="/v2/terms" replace />} />
           
           <Route path="/" element={<MainLayout />}>
             <Route index element={<Navigate to="/v2" replace />} />
@@ -58,6 +64,7 @@ function App() {
           <Route path="/v2/*" element={<V2MainPage />} />
         </Routes>
         <V2NotificationModal />
+        <V2TermsAgreementModal />
       </Router>
       <Toaster position="top-right" reverseOrder={false} />
     </NotificationProvider>

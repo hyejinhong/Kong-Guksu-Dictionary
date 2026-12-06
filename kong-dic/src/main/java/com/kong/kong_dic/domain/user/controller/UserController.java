@@ -8,6 +8,7 @@ import com.kong.kong_dic.domain.user.dto.*;
 import com.kong.kong_dic.domain.user.service.UserRestaurantVisitService;
 import com.kong.kong_dic.domain.user.service.UserService;
 import com.kong.kong_dic.global.annotation.AuthUser;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -112,5 +113,30 @@ public class UserController {
     ) {
         UserProfileResponseDto response = userService.verifyAndRegisterEmail(userDetails.getUsername(), request);
         return ResponseEntity.ok(BaseResponse.success("Email verified and registered successfully.", response));
+    }
+
+    /**
+     * 기존 회원 약관 및 개인정보 처리방침 동의 API
+     */
+    @PostMapping("/me/agree-terms")
+    public ResponseEntity<BaseResponse<UserProfileResponseDto>> agreeTerms(
+            @AuthUser UserDetails userDetails
+    ) {
+        UserProfileResponseDto response = userService.agreeTerms(userDetails.getUsername());
+        return ResponseEntity.ok(BaseResponse.success("약관 동의가 완료되었습니다.", response));
+    }
+
+    /**
+     * 회원 탈퇴 API (개인정보 즉시 익명화·파기, 작성 리뷰/댓글 유지)
+     */
+    @DeleteMapping("/me")
+    public ResponseEntity<BaseResponse<Void>> withdrawAccount(
+            @AuthUser UserDetails userDetails,
+            @RequestBody(required = false) UserWithdrawRequestDto request,
+            HttpServletRequest httpRequest
+    ) {
+        String password = request != null ? request.getPassword() : null;
+        userService.withdrawAccount(userDetails.getUsername(), password, httpRequest);
+        return ResponseEntity.ok(BaseResponse.success("회원 탈퇴가 완료되었습니다.", null));
     }
 }

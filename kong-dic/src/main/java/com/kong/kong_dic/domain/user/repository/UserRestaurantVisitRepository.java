@@ -50,6 +50,9 @@ public interface UserRestaurantVisitRepository extends JpaRepository<UserRestaur
     @Query("SELECT urv.user.id, COUNT(urv) FROM UserRestaurantVisit urv WHERE urv.user.id IN :userIds GROUP BY urv.user.id")
     List<Object[]> countVisitsByUserIds(@Param("userIds") List<Long> userIds);
 
+    @Query("SELECT urv.restaurant.id FROM UserRestaurantVisit urv WHERE urv.user.id = :userId")
+    List<Long> findRestaurantIdsByUserId(@Param("userId") Long userId);
+
     boolean existsByImageUrl(String imageUrl);
     boolean existsByImageUrlAndIdNot(String imageUrl, Long id);
 }

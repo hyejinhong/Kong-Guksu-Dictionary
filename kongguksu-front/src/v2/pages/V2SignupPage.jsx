@@ -3,6 +3,7 @@ import { useNavigate, Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import api from '../api';
 import { toast } from 'react-hot-toast';
+import { PRIVACY_POLICY, TERMS_OF_SERVICE } from '../constants/legalPolicies';
 import './V2Main.css';
 
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:8080';
@@ -14,10 +15,21 @@ const V2SignupPage = () => {
     password: '',
     email: '',
   });
+  const [agreeTerms, setAgreeTerms] = useState(false);
+  const [agreePrivacy, setAgreePrivacy] = useState(false);
+  const [viewingPolicy, setViewingPolicy] = useState(null); // 'terms' | 'privacy' | null
   const [loading, setLoading] = useState(false);
   const [isGeneratingNickname, setIsGeneratingNickname] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+
+  const allAgreed = agreeTerms && agreePrivacy;
+
+  const handleToggleAllAgree = () => {
+    const next = !allAgreed;
+    setAgreeTerms(next);
+    setAgreePrivacy(next);
+  };
 
   const searchParams = new URLSearchParams(location.search);
   const redirectPath = searchParams.get('redirect') || '/v2';
@@ -49,6 +61,10 @@ const V2SignupPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!agreeTerms || !agreePrivacy) {
+      toast.error('서비스 이용약관 및 개인정보 수집·이용에 모두 동의해주세요.');
+      return;
+    }
     setLoading(true);
 
     try {
@@ -173,10 +189,67 @@ const V2SignupPage = () => {
             </div>
           </div>
 
+          {/* 약관 및 개인정보 동의 */}
+          <div className="bg-surface-container rounded-3xl p-4 space-y-3 border border-outline-variant/15">
+            <label className="flex items-center gap-2.5 cursor-pointer pb-2.5 border-b border-outline-variant/20">
+              <input
+                type="checkbox"
+                checked={allAgreed}
+                onChange={handleToggleAllAgree}
+                className="w-4 h-4 rounded accent-[#695E34] cursor-pointer"
+              />
+              <span className="text-sm font-black text-primary">약관 전체 동의</span>
+            </label>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={agreeTerms}
+                  onChange={(e) => setAgreeTerms(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#695E34] cursor-pointer shrink-0"
+                />
+                <span className="text-xs font-bold text-on-surface">
+                  <span className="text-secondary mr-1">[필수]</span>
+                  서비스 이용약관 동의 (만 14세 이상)
+                </span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setViewingPolicy('terms')}
+                className="text-[11px] font-bold text-outline hover:text-primary underline shrink-0 px-1"
+              >
+                보기
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={agreePrivacy}
+                  onChange={(e) => setAgreePrivacy(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#695E34] cursor-pointer shrink-0"
+                />
+                <span className="text-xs font-bold text-on-surface">
+                  <span className="text-secondary mr-1">[필수]</span>
+                  개인정보 수집·이용 및 처리방침 동의
+                </span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setViewingPolicy('privacy')}
+                className="text-[11px] font-bold text-outline hover:text-primary underline shrink-0 px-1"
+              >
+                보기
+              </button>
+            </div>
+          </div>
+
           <button
             type="submit"
-            disabled={loading}
-            className="w-full py-4 mt-6 rounded-3xl bg-primary text-background font-black text-lg soy-shadow active:scale-95 transition-all disabled:opacity-50"
+            disabled={loading || !agreeTerms || !agreePrivacy}
+            className="w-full py-4 mt-4 rounded-3xl bg-primary text-background font-black text-lg soy-shadow active:scale-95 transition-all disabled:opacity-50"
           >
             {loading ? '가입 중...' : '회원가입 완료'}
           </button>
@@ -194,7 +267,7 @@ const V2SignupPage = () => {
           </p>
         </div>
 
-        <div className="pt-8 flex justify-center pb-8">
+        <div className="pt-6 flex flex-col items-center gap-4 pb-8">
           <button
             onClick={() => navigate('/v2')}
             className="text-outline-variant hover:text-outline font-bold flex items-center gap-2 transition-colors"
@@ -202,8 +275,71 @@ const V2SignupPage = () => {
             <span className="material-symbols-outlined text-sm">arrow_back</span>
             홈으로 돌아가기
           </button>
+          <div className="flex items-center gap-3 text-[11px] text-outline/80">
+            <Link to="/v2/terms" className="hover:text-primary hover:underline font-medium">
+              서비스 이용약관
+            </Link>
+            <span className="text-outline-variant">|</span>
+            <Link to="/v2/privacy" className="hover:text-primary hover:underline font-black text-primary/90">
+              개인정보 처리방침
+            </Link>
+          </div>
         </div>
       </div>
+
+      {/* 약관 상세 보기 모달 */}
+      {viewingPolicy && (() => {
+        const policy = viewingPolicy === 'privacy' ? PRIVACY_POLICY : TERMS_OF_SERVICE;
+        return (
+          <div
+            className="fixed inset-0 z-[100] bg-black/45 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setViewingPolicy(null)}
+          >
+            <div
+              className="bg-background w-full max-w-lg max-h-[80vh] rounded-3xl soy-shadow flex flex-col overflow-hidden border border-outline-variant/20"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant/15">
+                <h2 className="text-lg font-black text-primary">{policy.title}</h2>
+                <button
+                  type="button"
+                  onClick={() => setViewingPolicy(null)}
+                  className="p-1.5 rounded-full text-tertiary hover:bg-surface-container-low"
+                  aria-label="닫기"
+                >
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+              <div className="p-6 overflow-y-auto space-y-5 text-left">
+                <p className="text-xs text-tertiary leading-relaxed">{policy.subtitle}</p>
+                {policy.sections.map((section, idx) => (
+                  <div key={idx} className="space-y-1.5">
+                    <h3 className="text-sm font-black text-primary">{section.heading}</h3>
+                    <div className="space-y-1.5 text-xs text-on-surface/85 leading-relaxed">
+                      {section.body.map((line, lineIdx) => (
+                        <p key={lineIdx} className="whitespace-pre-line">{line}</p>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="p-4 border-t border-outline-variant/15 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (viewingPolicy === 'privacy') setAgreePrivacy(true);
+                    else setAgreeTerms(true);
+                    setViewingPolicy(null);
+                  }}
+                  className="flex-1 py-3 rounded-2xl bg-primary text-background font-bold text-sm active:scale-95 transition-all"
+                >
+                  동의하고 닫기
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

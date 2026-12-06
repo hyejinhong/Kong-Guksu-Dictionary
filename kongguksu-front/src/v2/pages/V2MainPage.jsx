@@ -204,6 +204,7 @@ const V2MainPage = () => {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef([]);
+  const overlaysRef = useRef([]);
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [initialState] = useState(() => parseInitialState(searchParams));
@@ -215,6 +216,9 @@ const V2MainPage = () => {
   const [searchTerm, setSearchTerm] = useState(initialState.search);
   const [submittedSearchTerm, setSubmittedSearchTerm] = useState(initialState.search);
   const [filter, setFilter] = useState(initialState.filter);
+  const [savedFilter, setSavedFilter] = useState('all'); // 'all' | 'wishlist' | 'visited'
+  const [wishlistedIds, setWishlistedIds] = useState(() => new Set());
+  const [visitedIds, setVisitedIds] = useState(() => new Set());
   const [listPage, setListPage] = useState(initialState.page);
 
   const [loading, setLoading] = useState(true);
@@ -325,6 +329,78 @@ const V2MainPage = () => {
     fetchRestaurants();
   }, [fetchRestaurants]);
 
+  const fetchUserSavedStatuses = useCallback(async () => {
+    if (!isLoggedIn()) {
+      setWishlistedIds(new Set());
+      setVisitedIds(new Set());
+      return;
+    }
+
+    try {
+      const [wishlistRes, visitedRes] = await Promise.all([
+        api.get('/wishlist/ids'),
+        api.get('/visited-restaurants/ids'),
+      ]);
+      if (wishlistRes.data?.code === 0) {
+        setWishlistedIds(new Set(wishlistRes.data.data || []));
+      }
+      if (visitedRes.data?.code === 0) {
+        setVisitedIds(new Set(visitedRes.data.data || []));
+      }
+    } catch (err) {
+      console.error('Failed to fetch user saved/wishlist IDs:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUserSavedStatuses();
+  }, [fetchUserSavedStatuses]);
+
+  const handleToggleWishlist = useCallback(async (e, restaurant) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    if (!isLoggedIn()) {
+      toast.error('로그인이 필요한 서비스입니다.');
+      navigate(`/v2/login?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      return;
+    }
+
+    try {
+      const res = await api.post(`/restaurants/${restaurant.id}/wishlist`);
+      if (res.data?.code === 0) {
+        const nextWishlisted = Boolean(res.data.data?.isWishlisted);
+        setWishlistedIds((prev) => {
+          const next = new Set(prev);
+          if (nextWishlisted) {
+            next.add(restaurant.id);
+          } else {
+            next.delete(restaurant.id);
+          }
+          return next;
+        });
+        toast.success(
+          nextWishlisted
+            ? `"${restaurant.name}" 가고 싶은 곳에 저장! 🔖`
+            : `"${restaurant.name}" 찜을 해제했습니다.`
+        );
+      }
+    } catch (err) {
+      console.error('Failed to toggle wishlist:', err);
+      toast.error('찜 처리에 실패했습니다.');
+    }
+  }, [navigate]);
+
+  const displayedRestaurants = useMemo(() => {
+    if (savedFilter === 'wishlist') {
+      return restaurants.filter((r) => wishlistedIds.has(r.id));
+    }
+    if (savedFilter === 'visited') {
+      return restaurants.filter((r) => visitedIds.has(r.id));
+    }
+    return restaurants;
+  }, [restaurants, savedFilter, wishlistedIds, visitedIds]);
+
   // 지도 인스턴스 초기화 (activeView 변경 시에만 단 1회 생성/재생성)
   useEffect(() => {
     if (activeView !== 'map') return undefined;
@@ -369,6 +445,8 @@ const V2MainPage = () => {
       ignore = true;
       markersRef.current.forEach((marker) => marker.setMap(null));
       markersRef.current = [];
+      overlaysRef.current.forEach((overlay) => overlay.setMap(null));
+      overlaysRef.current = [];
       mapRef.current = null;
       setIsMapReady(false);
     };
@@ -413,11 +491,13 @@ const V2MainPage = () => {
 
     markersRef.current.forEach((marker) => marker.setMap(null));
     markersRef.current = [];
+    overlaysRef.current.forEach((overlay) => overlay.setMap(null));
+    overlaysRef.current = [];
 
     const bounds = new kakao.maps.LatLngBounds();
     let hasPosition = false;
 
-    restaurants.forEach((restaurant) => {
+    displayedRestaurants.forEach((restaurant) => {
       const position = getRestaurantPosition(restaurant);
       if (!position) return;
 
@@ -441,12 +521,31 @@ const V2MainPage = () => {
       });
 
       markersRef.current.push(marker);
+
+      const isVisited = visitedIds.has(restaurant.id);
+      const isWishlisted = wishlistedIds.has(restaurant.id);
+      if (isVisited || isWishlisted) {
+        const badgeStyle = isVisited
+          ? 'background:#3F6212;color:#FFFFFF;border:1.5px solid #FFFFFF;'
+          : 'background:#E11D48;color:#FFFFFF;border:1.5px solid #FFFFFF;';
+        const badgeText = isVisited ? '✓ 방문' : '★ 찜';
+        const overlayContent = `<div style="${badgeStyle}font-size:10px;font-weight:800;padding:1px 6px;border-radius:9999px;box-shadow:0 2px 6px rgba(0,0,0,0.22);white-space:nowrap;pointer-events:none;line-height:1.4;">${badgeText}</div>`;
+        const overlay = new kakao.maps.CustomOverlay({
+          map,
+          position: markerPosition,
+          content: overlayContent,
+          yAnchor: 2.75,
+          zIndex: 3,
+        });
+        overlaysRef.current.push(overlay);
+      }
+
       bounds.extend(markerPosition);
       hasPosition = true;
     });
 
-    if (hasPosition && submittedSearchTerm) {
-      // 명시적으로 검색어를 입력했을 때만 해당 검색 결과 식당들에 범위를 맞추되 지나친 줌아웃 방지
+    if (hasPosition && (submittedSearchTerm || savedFilter !== 'all')) {
+      // 명시적으로 검색어를 입력하거나 찜/방문 필터를 켰을 때 결과에 범위를 맞추되 지나친 줌아웃 방지
       map.setBounds(bounds);
       if (map.getLevel() > 7) {
         map.setLevel(7);
@@ -456,13 +555,13 @@ const V2MainPage = () => {
       map.setCenter(new kakao.maps.LatLng(location.latitude, location.longitude));
       map.setLevel(5);
     }
-  }, [activeView, isMapReady, restaurants, location.latitude, location.longitude, submittedSearchTerm]);
+  }, [activeView, isMapReady, displayedRestaurants, visitedIds, wishlistedIds, savedFilter, location.latitude, location.longitude, submittedSearchTerm]);
 
-  const totalListPages = Math.max(1, Math.ceil(restaurants.length / LIST_PAGE_SIZE));
+  const totalListPages = Math.max(1, Math.ceil(displayedRestaurants.length / LIST_PAGE_SIZE));
   const pagedRestaurants = useMemo(() => {
     const startIndex = (listPage - 1) * LIST_PAGE_SIZE;
-    return restaurants.slice(startIndex, startIndex + LIST_PAGE_SIZE);
-  }, [listPage, restaurants]);
+    return displayedRestaurants.slice(startIndex, startIndex + LIST_PAGE_SIZE);
+  }, [listPage, displayedRestaurants]);
 
   const updateFilter = (key, value) => {
     setFilter((prevFilter) => ({ ...prevFilter, [key]: value }));
@@ -549,14 +648,23 @@ const V2MainPage = () => {
         <MapView
           error={error}
           handleSearchSubmit={handleSearchSubmit}
+          handleToggleWishlist={handleToggleWishlist}
           loading={loading}
           mapContainerRef={mapContainerRef}
           mapError={mapError}
           moveToCurrentLocation={moveToCurrentLocation}
+          savedFilter={savedFilter}
           searchTerm={searchTerm}
+          setSavedFilter={(next) => {
+            setSavedFilter(next);
+            setSelectedRestaurant(null);
+            setListPage(1);
+          }}
           submittedSearchTerm={submittedSearchTerm}
           selectedRestaurant={selectedRestaurant}
           setSearchTerm={setSearchTerm}
+          visitedIds={visitedIds}
+          wishlistedIds={wishlistedIds}
           zoomIn={zoomIn}
           zoomOut={zoomOut}
         />
@@ -566,18 +674,26 @@ const V2MainPage = () => {
           filter={filter}
           handleSearchSubmit={handleSearchSubmit}
           handleToggleNearMe={handleToggleNearMe}
+          handleToggleWishlist={handleToggleWishlist}
           isLocating={isLocating}
           listPage={listPage}
           loading={loading}
           pagedRestaurants={pagedRestaurants}
-          restaurants={restaurants}
+          restaurants={displayedRestaurants}
+          savedFilter={savedFilter}
           searchTerm={searchTerm}
+          setSavedFilter={(next) => {
+            setSavedFilter(next);
+            setListPage(1);
+          }}
           submittedSearchTerm={submittedSearchTerm}
           setListPage={setListPage}
           setSearchTerm={setSearchTerm}
           setLocation={setLocation}
           totalListPages={totalListPages}
           updateFilter={updateFilter}
+          visitedIds={visitedIds}
+          wishlistedIds={wishlistedIds}
         />
 
       )}
@@ -670,18 +786,24 @@ const Header = () => {
 const MapView = ({
   error,
   handleSearchSubmit,
+  handleToggleWishlist,
   loading,
   mapContainerRef,
   mapError,
   moveToCurrentLocation,
+  savedFilter,
   searchTerm,
+  setSavedFilter,
   submittedSearchTerm,
   selectedRestaurant,
   setSearchTerm,
+  visitedIds,
+  wishlistedIds,
   zoomIn,
   zoomOut,
 }) => {
   const navigate = useNavigate();
+  const loggedIn = isLoggedIn();
   return (
     <main className="relative w-full h-[100dvh]">
       <div className="absolute inset-0 z-0 bg-surface-container">
@@ -710,10 +832,50 @@ const MapView = ({
             <span className="material-symbols-outlined text-primary text-xl">search</span>
           </button>
         </div>
+
+        {loggedIn && (
+          <div className="mt-2.5 flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSavedFilter('all')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md transition-all active:scale-95 ${
+                savedFilter === 'all'
+                  ? 'bg-primary text-background'
+                  : 'bg-surface-container-lowest/95 text-primary border border-white'
+              }`}
+            >
+              전체
+            </button>
+            <button
+              type="button"
+              onClick={() => setSavedFilter(savedFilter === 'wishlist' ? 'all' : 'wishlist')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md transition-all active:scale-95 flex items-center gap-1 ${
+                savedFilter === 'wishlist'
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-surface-container-lowest/95 text-rose-600 border border-white'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[14px]" style={{ fontVariationSettings: "'FILL' 1" }}>bookmark</span>
+              <span>가고 싶은 곳 ({wishlistedIds.size})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSavedFilter(savedFilter === 'visited' ? 'all' : 'visited')}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold shadow-md transition-all active:scale-95 flex items-center gap-1 ${
+                savedFilter === 'visited'
+                  ? 'bg-lime-800 text-white'
+                  : 'bg-surface-container-lowest/95 text-lime-800 border border-white'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[14px]">check_circle</span>
+              <span>다녀온 곳 ({visitedIds.size})</span>
+            </button>
+          </div>
+        )}
       </form>
 
       {loading && (
-        <div className="absolute top-52 left-1/2 -translate-x-1/2 z-20 bg-surface-container-lowest/95 px-5 py-3 rounded-full shadow-lg text-sm font-bold text-primary">
+        <div className="absolute top-56 left-1/2 -translate-x-1/2 z-20 bg-surface-container-lowest/95 px-5 py-3 rounded-full shadow-lg text-sm font-bold text-primary">
           콩국수 맛집을 찾는 중입니다...
         </div>
       )}
@@ -740,6 +902,9 @@ const MapView = ({
       {selectedRestaurant ? (
         <MapRestaurantCard
           restaurant={selectedRestaurant}
+          isVisited={visitedIds.has(selectedRestaurant.id)}
+          isWishlisted={wishlistedIds.has(selectedRestaurant.id)}
+          onToggleWishlist={(e) => handleToggleWishlist(e, selectedRestaurant)}
           onClick={() => navigate(`/v2/restaurant/${selectedRestaurant.id}`)}
         />
       ) : (
@@ -759,20 +924,26 @@ const ListView = ({
   filter,
   handleSearchSubmit,
   handleToggleNearMe,
+  handleToggleWishlist,
   isLocating,
   listPage,
   loading,
   pagedRestaurants,
   restaurants,
+  savedFilter,
   searchTerm,
+  setSavedFilter,
   submittedSearchTerm,
   setListPage,
   setSearchTerm,
   setLocation,
   totalListPages,
   updateFilter,
+  visitedIds,
+  wishlistedIds,
 }) => {
   const navigate = useNavigate();
+  const loggedIn = isLoggedIn();
   return (
     <main className="pt-24 px-6 max-w-2xl mx-auto pb-36">
       <form onSubmit={handleSearchSubmit} className="w-full mb-6">
@@ -811,6 +982,23 @@ const ListView = ({
               '📍 내 주변'
             )}
           </FilterChip>
+
+          {loggedIn && (
+            <>
+              <FilterChip
+                active={savedFilter === 'wishlist'}
+                onClick={() => setSavedFilter(savedFilter === 'wishlist' ? 'all' : 'wishlist')}
+              >
+                🔖 가고 싶은 곳
+              </FilterChip>
+              <FilterChip
+                active={savedFilter === 'visited'}
+                onClick={() => setSavedFilter(savedFilter === 'visited' ? 'all' : 'visited')}
+              >
+                ✓ 다녀온 곳
+              </FilterChip>
+            </>
+          )}
 
           {/* 세로 구분선 */}
           <div className="h-6 w-[1px] bg-outline-variant/30 mx-1 shrink-0" />
@@ -876,6 +1064,9 @@ const ListView = ({
             <ListRestaurantCard
               key={restaurant.id || `${restaurant.name}-${restaurant.address}`}
               restaurant={restaurant}
+              isVisited={visitedIds.has(restaurant.id)}
+              isWishlisted={wishlistedIds.has(restaurant.id)}
+              onToggleWishlist={(e) => handleToggleWishlist(e, restaurant)}
               onClick={() => navigate(`/v2/restaurant/${restaurant.id}`)}
             />
           ))
@@ -1000,7 +1191,7 @@ const formatDistance = (distance) => {
   return `${distance.toFixed(1)}km`;
 };
 
-const ListRestaurantCard = ({ restaurant, onClick }) => {
+const ListRestaurantCard = ({ restaurant, isVisited = false, isWishlisted = false, onToggleWishlist, onClick }) => {
   const [imageError, setImageError] = useState(false);
   const serving = isCurrentlyServing(restaurant);
   const beanTypes = restaurant.beanTypes?.length ? restaurant.beanTypes : [restaurant.beanType].filter(Boolean);
@@ -1032,9 +1223,16 @@ const ListRestaurantCard = ({ restaurant, onClick }) => {
         )}
       </div>
       <div className="flex-1 space-y-2 min-w-0">
-        <div className="flex justify-between items-start gap-3">
+        <div className="flex justify-between items-start gap-2">
           <div className="flex-1 min-w-0">
-            <h3 className="font-bold text-lg text-on-surface leading-tight truncate">{restaurant.name}</h3>
+            <div className="flex items-center gap-1.5">
+              <h3 className="font-bold text-lg text-on-surface leading-tight truncate">{restaurant.name}</h3>
+              {isVisited && (
+                <span className="shrink-0 bg-lime-100 text-lime-800 border border-lime-300 text-[10px] font-black px-1.5 py-0.5 rounded-full">
+                  ✓ 방문
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-2 mt-0.5 flex-wrap">
               {restaurant.averageRating > 0 && (
                 <div className="flex items-center gap-1">
@@ -1050,11 +1248,31 @@ const ListRestaurantCard = ({ restaurant, onClick }) => {
               )}
             </div>
           </div>
-          <img 
-            src={serving ? "/images/open.png" : "/images/closed.png"} 
-            alt={serving ? "Open" : "Closed"} 
-            className="w-6 h-6 object-contain flex-shrink-0"
-          />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleWishlist && (
+              <button
+                type="button"
+                onClick={onToggleWishlist}
+                className={`p-1 rounded-full transition-all active:scale-90 ${
+                  isWishlisted ? 'text-rose-500 hover:bg-rose-50' : 'text-tertiary/40 hover:text-primary hover:bg-surface-container'
+                }`}
+                title={isWishlisted ? '가고 싶은 곳 해제' : '가고 싶은 곳에 저장'}
+                aria-label={isWishlisted ? '가고 싶은 곳 해제' : '가고 싶은 곳에 저장'}
+              >
+                <span
+                  className="material-symbols-outlined text-[22px]"
+                  style={{ fontVariationSettings: `'FILL' ${isWishlisted ? 1 : 0}` }}
+                >
+                  bookmark
+                </span>
+              </button>
+            )}
+            <img 
+              src={serving ? "/images/open.png" : "/images/closed.png"} 
+              alt={serving ? "Open" : "Closed"} 
+              className="w-6 h-6 object-contain flex-shrink-0"
+            />
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {beanTypes.map((beanType) => (
@@ -1082,7 +1300,7 @@ const ListRestaurantCard = ({ restaurant, onClick }) => {
   );
 };
 
-const MapRestaurantCard = ({ restaurant, onClick }) => {
+const MapRestaurantCard = ({ restaurant, isVisited = false, isWishlisted = false, onToggleWishlist, onClick }) => {
   const [imageError, setImageError] = useState(false);
   const serving = isCurrentlyServing(restaurant);
   const beanTypes = restaurant.beanTypes?.length ? restaurant.beanTypes : [restaurant.beanType].filter(Boolean);
@@ -1119,17 +1337,42 @@ const MapRestaurantCard = ({ restaurant, onClick }) => {
           )}
         </div>
         <div className="flex-grow py-1 min-w-0">
-          <div className="flex justify-between items-start mb-1 gap-2">
+          <div className="flex justify-between items-start mb-1 gap-1.5">
             <h3 className="font-black text-lg text-on-surface tracking-tight truncate">{restaurant.name}</h3>
-            <div className="bg-primary-container/30 px-2 py-1 rounded-full flex items-center gap-1">
-              <span className="material-symbols-outlined text-primary text-sm" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>
-              <span className="text-[10px] font-black text-primary">
-                {restaurant.averageRating ? restaurant.averageRating.toFixed(1) : '0.0'}
-              </span>
+            <div className="flex items-center gap-1 shrink-0">
+              {onToggleWishlist && (
+                <button
+                  type="button"
+                  onClick={onToggleWishlist}
+                  className={`p-1 rounded-full transition-all active:scale-90 ${
+                    isWishlisted ? 'text-rose-500 bg-rose-50' : 'text-tertiary/50 hover:text-primary hover:bg-surface-container'
+                  }`}
+                  title={isWishlisted ? '가고 싶은 곳 해제' : '가고 싶은 곳에 저장'}
+                  aria-label={isWishlisted ? '가고 싶은 곳 해제' : '가고 싶은 곳에 저장'}
+                >
+                  <span
+                    className="material-symbols-outlined text-[20px]"
+                    style={{ fontVariationSettings: `'FILL' ${isWishlisted ? 1 : 0}` }}
+                  >
+                    bookmark
+                  </span>
+                </button>
+              )}
+              <div className="bg-primary-container/30 px-2 py-1 rounded-full flex items-center gap-1">
+                <span className="material-symbols-outlined text-primary text-sm" style={{ fontVariationSettings: "'FILL' 1" }}>star</span>
+                <span className="text-[10px] font-black text-primary">
+                  {restaurant.averageRating ? restaurant.averageRating.toFixed(1) : '0.0'}
+                </span>
+              </div>
             </div>
           </div>
           <p className="text-xs text-outline font-medium mb-3 truncate">{restaurant.address}</p>
           <div className="flex items-center gap-1.5 flex-wrap">
+            {isVisited && (
+              <span className="px-2 py-0.5 bg-lime-100 text-lime-800 border border-lime-300 rounded-full text-[10px] font-black">
+                ✓ 방문완료
+              </span>
+            )}
             {restaurant.servesAllYear && (
               <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 rounded-full text-[10px] font-black flex items-center gap-1">
                 👑 개념업소

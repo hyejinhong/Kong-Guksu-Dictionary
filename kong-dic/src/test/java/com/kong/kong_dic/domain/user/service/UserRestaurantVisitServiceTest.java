@@ -11,6 +11,7 @@ import com.kong.kong_dic.domain.user.entity.UserRestaurantVisit;
 import com.kong.kong_dic.domain.user.exception.UserExceptionType;
 import com.kong.kong_dic.domain.user.repository.UserRepository;
 import com.kong.kong_dic.domain.user.repository.UserRestaurantVisitRepository;
+import com.kong.kong_dic.domain.wishlist.repository.WishlistRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +41,9 @@ class UserRestaurantVisitServiceTest {
 
     @Mock
     private ImageUploadService imageUploadService;
+
+    @Mock
+    private WishlistRepository wishlistRepository;
 
     @InjectMocks
     private UserRestaurantVisitService visitService;
@@ -162,5 +166,33 @@ class UserRestaurantVisitServiceTest {
         assertThat(ex2.getExceptionType()).isEqualTo(UserExceptionType.INVALID_INPUT);
 
         verify(visitRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("리뷰 등록 성공 - 가고 싶은 곳(찜)에 있던 식당이면 자동으로 찜 목록에서 제거한다")
+    void insertVisitedRestaurant_removesFromWishlistAutomatically() {
+        String username = "testUser";
+        Long userId = 100L;
+        Long restaurantId = 10L;
+
+        User user = User.builder().id(userId).username(username).build();
+        Restaurant restaurant = Restaurant.builder().id(restaurantId).name("진주집").build();
+        UserRestaurantVisitRequestDto request = UserRestaurantVisitRequestDto.builder()
+                .restaurantId(restaurantId)
+                .visitDate(LocalDate.now())
+                .rating(4.5)
+                .memo("고소해요")
+                .build();
+
+        when(userRepository.findByUsername(username)).thenReturn(Optional.of(user));
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        when(visitRepository.findByUserIdAndRestaurantId(userId, restaurantId)).thenReturn(Optional.empty());
+        when(visitRepository.findStatsByRestaurantId(restaurantId)).thenReturn(new RatingStatsDto(1L, 4.5));
+
+        visitService.insertVisitedRestaurant(username, request);
+
+        verify(visitRepository, times(1)).save(any(UserRestaurantVisit.class));
+        verify(wishlistRepository, times(1)).deleteByUserIdAndRestaurantId(userId, restaurantId);
+        verify(restaurantRepository, times(1)).save(restaurant);
     }
 }

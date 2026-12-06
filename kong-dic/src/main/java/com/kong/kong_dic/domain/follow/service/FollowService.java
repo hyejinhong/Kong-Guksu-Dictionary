@@ -42,6 +42,10 @@ public class FollowService {
         User following = userRepository.findByPublicId(targetPublicId)
                 .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
 
+        if (following.isWithdrawn()) {
+            throw new BaseException(UserExceptionType.USER_NOT_FOUND, "탈퇴한 사용자입니다.");
+        }
+
         if (follower.getId().equals(following.getId())) {
             throw new BaseException(UserExceptionType.CANNOT_FOLLOW_SELF);
         }
@@ -138,8 +142,12 @@ public class FollowService {
             return userRepository.findByUsername(currentUsername)
                     .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
         }
-        return userRepository.findByPublicId(targetPublicId)
+        User targetUser = userRepository.findByPublicId(targetPublicId)
                 .orElseThrow(() -> new BaseException(UserExceptionType.USER_NOT_FOUND));
+        if (targetUser.isWithdrawn()) {
+            throw new BaseException(UserExceptionType.USER_NOT_FOUND, "탈퇴한 사용자입니다.");
+        }
+        return targetUser;
     }
 
     private Page<FollowUserResponseDto> mapFollowPage(Page<Follow> followPage, Function<Follow, User> userExtractor, String currentUsername) {
