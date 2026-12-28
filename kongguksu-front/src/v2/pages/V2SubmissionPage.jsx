@@ -7,12 +7,23 @@ import './V2Main.css';
 const KAKAO_MAP_SCRIPT_ID = 'kakao-map-sdk-submission';
 const SELECTED_PLACE_MAX_LEVEL = 4;
 
+const getShortCategory = (categoryName) => {
+  if (!categoryName) return '';
+  const parts = categoryName.split('>').map((s) => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : '';
+};
+
 const V2SubmissionPage = () => {
   const navigate = useNavigate();
   const mapContainerRef = useRef(null);
+  const markersRef = useRef([]);
+  const selectedOverlayRef = useRef(null);
   const [map, setMap] = useState(null);
-  const [markers, setMarkers] = useState([]);
   const [searchKeyword, setSearchKeyword] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [selectedPlaceId, setSelectedPlaceId] = useState(null);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [isResultListOpen, setIsResultListOpen] = useState(true);
   const [formData, setFormData] = useState({
     name: '',
     address: '',
@@ -69,6 +80,15 @@ const V2SubmissionPage = () => {
       }
     };
     initMap();
+
+    return () => {
+      markersRef.current.forEach((marker) => marker.setMap(null));
+      markersRef.current = [];
+      if (selectedOverlayRef.current) {
+        selectedOverlayRef.current.setMap(null);
+        selectedOverlayRef.current = null;
+      }
+    };
   }, [loadKakaoMapScript]);
 
   const handlePriceItemChange = (index, event) => {
@@ -90,17 +110,67 @@ const V2SubmissionPage = () => {
     setFormData((prev) => ({ ...prev, prices: newPrices }));
   };
 
+  const handleSelectPlace = useCallback((place, mapInstance = map) => {
+    if (!place || !mapInstance || !window.kakao?.maps) return;
+
+    const position = new window.kakao.maps.LatLng(place.y, place.x);
+
+    setSelectedPlaceId(place.id);
+    setFormData((prev) => ({
+      ...prev,
+      address: place.address_name || place.road_address_name || '',
+      name: place.place_name || '',
+      latitude: place.y,
+      longitude: place.x,
+    }));
+
+    if (selectedOverlayRef.current) {
+      selectedOverlayRef.current.setMap(null);
+      selectedOverlayRef.current = null;
+    }
+
+    const labelEl = document.createElement('div');
+    labelEl.textContent = place.place_name || '';
+    labelEl.style.cssText =
+      'background:#695E34;color:#FDF9ED;font-size:11px;font-weight:800;padding:4px 10px;border-radius:9999px;border:2px solid #FFFFFF;box-shadow:0 4px 12px rgba(0,0,0,0.2);white-space:nowrap;pointer-events:none;';
+
+    const overlay = new window.kakao.maps.CustomOverlay({
+      map: mapInstance,
+      position,
+      content: labelEl,
+      yAnchor: 2.6,
+      zIndex: 5,
+    });
+    selectedOverlayRef.current = overlay;
+
+    if (mapInstance.getLevel() > SELECTED_PLACE_MAX_LEVEL) {
+      mapInstance.setLevel(SELECTED_PLACE_MAX_LEVEL, { anchor: position, animate: true });
+    }
+    mapInstance.panTo(position);
+    toast.success(`"${place.place_name}" 정보가 입력되었습니다.`);
+  }, [map]);
+
   const searchPlaces = () => {
     if (!searchKeyword.trim() || !map) return;
 
     const ps = new window.kakao.maps.services.Places();
     ps.keywordSearch(searchKeyword, (data, status) => {
-      if (status !== window.kakao.maps.services.Status.OK) {
+      setHasSearched(true);
+
+      markersRef.current.forEach((marker) => marker.setMap(null));
+      markersRef.current = [];
+      if (selectedOverlayRef.current) {
+        selectedOverlayRef.current.setMap(null);
+        selectedOverlayRef.current = null;
+      }
+
+      if (status !== window.kakao.maps.services.Status.OK || !data?.length) {
+        setSearchResults([]);
+        setSelectedPlaceId(null);
         toast.error('검색 결과가 없습니다.');
         return;
       }
 
-      markers.forEach((marker) => marker.setMap(null));
       const newMarkers = [];
       const bounds = new window.kakao.maps.LatLngBounds();
 
@@ -109,28 +179,21 @@ const V2SubmissionPage = () => {
         const marker = new window.kakao.maps.Marker({
           map,
           position,
+          title: place.place_name,
         });
 
         window.kakao.maps.event.addListener(marker, 'click', () => {
-          setFormData((prev) => ({
-            ...prev,
-            address: place.address_name,
-            name: place.place_name,
-            latitude: place.y,
-            longitude: place.x,
-          }));
-          if (map.getLevel() > SELECTED_PLACE_MAX_LEVEL) {
-            map.setLevel(SELECTED_PLACE_MAX_LEVEL, { anchor: position, animate: true });
-          }
-          map.panTo(position);
-          toast.success('식당 정보가 입력되었습니다.');
+          handleSelectPlace(place, map);
         });
 
         newMarkers.push(marker);
         bounds.extend(position);
       });
 
-      setMarkers(newMarkers);
+      markersRef.current = newMarkers;
+      setSearchResults(data);
+      setSelectedPlaceId(null);
+      setIsResultListOpen(true);
       map.setBounds(bounds);
     });
   };
@@ -230,7 +293,99 @@ const V2SubmissionPage = () => {
             </button>
           </div>
           <div ref={mapContainerRef} className="w-full h-64 rounded-[2rem] soy-shadow bg-surface-container-low overflow-hidden border-4 border-white"></div>
-          <p className="text-xs text-outline font-medium px-2">💡 지도 위의 핀을 클릭하면 식당 정보가 자동으로 입력됩니다.</p>
+          <p className="text-xs text-outline font-medium px-2">💡 검색 결과 목록이나 지도 위의 핀을 클릭하면 식당 정보가 자동으로 입력됩니다.</p>
+
+          {/* Search Results List */}
+          {hasSearched && (
+            <div className="bg-surface-container-lowest rounded-3xl soy-shadow border border-outline-variant/15 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
+              <div className="flex items-center justify-between px-5 py-3.5 bg-surface-container-low/70 border-b border-outline-variant/10">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-secondary text-[18px]">format_list_bulleted</span>
+                  <span className="text-xs font-black text-primary">
+                    검색 결과 <span className="text-secondary">{searchResults.length}</span>건
+                  </span>
+                </div>
+                {searchResults.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsResultListOpen((prev) => !prev)}
+                    className="flex items-center gap-0.5 text-xs font-bold text-tertiary hover:text-primary transition-colors"
+                  >
+                    <span>{isResultListOpen ? '접기' : '펼치기'}</span>
+                    <span className="material-symbols-outlined text-[16px]">
+                      {isResultListOpen ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {searchResults.length === 0 ? (
+                <div className="px-5 py-6 text-center text-xs text-tertiary font-medium">
+                  일치하는 장소가 없습니다. 식당 이름이나 지역명을 포함해 다시 검색해 보세요.
+                </div>
+              ) : isResultListOpen ? (
+                <ul className="max-h-64 overflow-y-auto divide-y divide-outline-variant/10">
+                  {searchResults.map((place, idx) => {
+                    const isSelected = selectedPlaceId === place.id;
+                    const shortCategory = getShortCategory(place.category_name);
+                    const displayAddress = place.road_address_name || place.address_name;
+
+                    return (
+                      <li key={place.id || `${place.place_name}-${idx}`}>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPlace(place)}
+                          className={`w-full text-left px-5 py-3.5 flex items-start gap-3 transition-colors ${
+                            isSelected
+                              ? 'bg-secondary-container/40'
+                              : 'hover:bg-surface-container-low/60 active:bg-surface-container-low'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 w-6 h-6 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 ${
+                              isSelected
+                                ? 'bg-secondary text-white'
+                                : 'bg-surface-container text-primary'
+                            }`}
+                          >
+                            {isSelected ? (
+                              <span className="material-symbols-outlined text-[15px]">check</span>
+                            ) : (
+                              idx + 1
+                            )}
+                          </span>
+
+                          <div className="flex-1 min-w-0 space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-sm text-primary truncate">
+                                {place.place_name}
+                              </span>
+                              {shortCategory && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-surface-container text-tertiary shrink-0">
+                                  {shortCategory}
+                                </span>
+                              )}
+                              {isSelected && (
+                                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-secondary text-white shrink-0">
+                                  선택됨
+                                </span>
+                              )}
+                            </div>
+                            {displayAddress && (
+                              <p className="text-xs text-tertiary truncate">{displayAddress}</p>
+                            )}
+                            {place.road_address_name && place.address_name && place.road_address_name !== place.address_name && (
+                              <p className="text-[11px] text-outline/80 truncate">(지번) {place.address_name}</p>
+                            )}
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </div>
+          )}
         </section>
 
         {/* Step 2: Form */}
